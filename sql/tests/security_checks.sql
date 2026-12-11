@@ -1,0 +1,439 @@
+-- =============================================================================
+--  LinqSync — security regression checks for 08_security_hardening.sql
+-- =============================================================================
+--  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
+--  normal app flows still work. Requests are simulated exactly like PostgREST
+--  does it: SET ROLE anon/authenticated + a forged request.jwt.claims.
+--
+--  SAFE ON ANY DATABASE: everything runs in one transaction that is ALWAYS
+--  rolled back. The last statement deliberately raises an error to force that
+--  rollback, so the result is reported as an error message:
+--
+--     SECURITY CHECKS PASSED: 52/52 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 52 ...    ← something is wrong
+--
+--  Run it on a local/staging database (sql/tests/local/run.mjs does this
+--  automatically) or in the Supabase SQL Editor after applying the migration.
+--  Test accounts use the reserved domain security-check.invalid.
+-- =============================================================================
+
+BEGIN;
+
+-- ── Harness ──────────────────────────────────────────────────────────────────
+CREATE TEMP TABLE _sc_results (
+  n      serial PRIMARY KEY,
+  label  text    NOT NULL,
+  passed boolean NOT NULL,
+  detail text
+) ON COMMIT DROP;
+GRANT ALL ON _sc_results TO PUBLIC;
+GRANT ALL ON SEQUENCE _sc_results_n_seq TO PUBLIC;
+
+CREATE TEMP TABLE _sc_ids (key text PRIMARY KEY, id uuid NOT NULL) ON COMMIT DROP;
+GRANT SELECT ON _sc_ids TO PUBLIC;
+
+-- Act as: NULL = privileged (SQL Editor), 'anon', or a test account email.
+CREATE FUNCTION pg_temp.sc_as(p_who text) RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_id uuid;
+BEGIN
+  EXECUTE 'RESET ROLE';
+  IF p_who IS NULL THEN
+    PERFORM set_config('request.jwt.claims', '', true);
+  ELSIF p_who = 'anon' THEN
+    PERFORM set_config('request.jwt.claims', '{"role":"anon"}', true);
+    EXECUTE 'SET LOCAL ROLE anon';
+  ELSE
+    SELECT id INTO v_id FROM auth.users WHERE email = p_who;
+    IF v_id IS NULL THEN
+      RAISE EXCEPTION 'sc_as: unknown test account %', p_who;
+    END IF;
+    PERFORM set_config('request.jwt.claims',
+      json_build_object('sub', v_id, 'role', 'authenticated', 'email', p_who)::text, true);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+  END IF;
+END $fn$;
+
+CREATE FUNCTION pg_temp.sc_record(p_label text, p_passed boolean, p_detail text)
+RETURNS void LANGUAGE sql AS $fn$
+  INSERT INTO pg_temp._sc_results (label, passed, detail) VALUES (p_label, p_passed, p_detail);
+$fn$;
+
+CREATE FUNCTION pg_temp.sc_id(p_key text) RETURNS uuid LANGUAGE sql STABLE AS $fn$
+  SELECT id FROM pg_temp._sc_ids WHERE key = p_key;
+$fn$;
+
+-- Exploit must fail: passes on an error OR when RLS silently filters to 0 rows.
+CREATE FUNCTION pg_temp.sc_blocked(p_label text, p_who text, p_sql text)
+RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_rows bigint;
+BEGIN
+  PERFORM pg_temp.sc_as(p_who);
+  BEGIN
+    EXECUTE p_sql;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    PERFORM pg_temp.sc_as(NULL);
+    IF v_rows = 0 THEN
+      PERFORM pg_temp.sc_record(p_label, true, 'blocked: 0 rows (filtered by RLS)');
+    ELSE
+      PERFORM pg_temp.sc_record(p_label, false, format('NOT BLOCKED: statement succeeded (%s rows)', v_rows));
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM pg_temp.sc_as(NULL);
+    PERFORM pg_temp.sc_record(p_label, true, 'blocked: ' || SQLERRM);
+  END;
+END $fn$;
+
+-- Normal flow must work: p_sql returns one value that must equal p_expected.
+CREATE FUNCTION pg_temp.sc_value(p_label text, p_who text, p_sql text, p_expected text)
+RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_got text;
+BEGIN
+  PERFORM pg_temp.sc_as(p_who);
+  BEGIN
+    EXECUTE p_sql INTO v_got;
+    PERFORM pg_temp.sc_as(NULL);
+    PERFORM pg_temp.sc_record(p_label, v_got IS NOT DISTINCT FROM p_expected,
+      format('expected %s, got %s', p_expected, coalesce(v_got, 'NULL')));
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM pg_temp.sc_as(NULL);
+    PERFORM pg_temp.sc_record(p_label, false, 'ERROR: ' || SQLERRM);
+  END;
+END $fn$;
+
+-- State assertion evaluated with full privileges.
+CREATE FUNCTION pg_temp.sc_assert(p_label text, p_sql text)
+RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_ok boolean;
+BEGIN
+  PERFORM pg_temp.sc_as(NULL);
+  EXECUTE p_sql INTO v_ok;
+  PERFORM pg_temp.sc_record(p_label, coalesce(v_ok, false), NULL);
+EXCEPTION WHEN OTHERS THEN
+  PERFORM pg_temp.sc_record(p_label, false, 'ERROR: ' || SQLERRM);
+END $fn$;
+
+
+-- ── Fixtures (privileged) ────────────────────────────────────────────────────
+DO $fx$
+DECLARE
+  d text := '@security-check.invalid';
+  v_owner uuid; v_ref uuid; v_str uuid; v_inv uuid;
+  v_p uuid; v_p2 uuid; v_p3 uuid; v_q uuid; v_comm uuid; v_comm2 uuid;
+BEGIN
+  PERFORM pg_temp.sc_as(NULL);
+
+  INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role)
+  SELECT gen_random_uuid(), 'sc-' || k || d, jsonb_build_object('full_name', 'SC ' || k), 'authenticated', 'authenticated'
+  FROM unnest(ARRAY['owner', 'referrer', 'stranger', 'invitee', 'newbie', 'direct']) AS k;
+
+  -- Profiles normally come from the on_auth_user_created trigger; create any missing.
+  INSERT INTO public.users (auth_id, email, full_name)
+  SELECT au.id, au.email, au.raw_user_meta_data->>'full_name'
+  FROM auth.users au
+  WHERE au.email LIKE 'sc-%' || d
+    AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.auth_id = au.id);
+
+  -- newbie (via register_user) and direct (via table insert) create their own
+  -- profiles in the tests, like a signup whose trigger did not run.
+  DELETE FROM public.users WHERE email IN ('sc-newbie' || d, 'sc-direct' || d);
+
+  SELECT id INTO v_owner FROM public.users WHERE email = 'sc-owner' || d;
+  SELECT id INTO v_ref   FROM public.users WHERE email = 'sc-referrer' || d;
+  SELECT id INTO v_str   FROM public.users WHERE email = 'sc-stranger' || d;
+  SELECT id INTO v_inv   FROM public.users WHERE email = 'sc-invitee' || d;
+
+  UPDATE public.users
+  SET membership_tier = 'tier_2', tier_2_activated_at = now(), tier_2_expires_at = now() + interval '1 year'
+  WHERE id IN (v_owner, v_ref);
+  UPDATE public.users SET referred_by = v_owner WHERE id = v_ref;   -- referrer's upline = owner
+
+  INSERT INTO public.projects (owner_id, title, project_type, visibility, status, linqsync_fee_pct)
+  VALUES (v_owner, 'SC open project', 'commercial', 'open_bids', 'active', 10) RETURNING id INTO v_p;
+  INSERT INTO public.projects (owner_id, title, project_type, visibility, status)
+  VALUES (v_owner, 'SC second project', 'commercial', 'invite_only', 'active') RETURNING id INTO v_p2;
+  INSERT INTO public.projects (owner_id, title, project_type, visibility, status)
+  VALUES (v_owner, 'SC third project', 'commercial', 'invite_only', 'active') RETURNING id INTO v_p3;
+  INSERT INTO public.projects (owner_id, title, project_type, visibility, status)
+  VALUES (v_str, 'SC stranger project', 'commercial', 'invite_only', 'active') RETURNING id INTO v_q;
+
+  INSERT INTO public.post_commissions (project_id, owner_id, total_cents)
+  VALUES (v_p, v_owner, 100000) RETURNING id INTO v_comm;
+  INSERT INTO public.post_commissions (project_id, owner_id, total_cents)
+  VALUES (v_p2, v_owner, 50000) RETURNING id INTO v_comm2;
+
+  INSERT INTO pg_temp._sc_ids VALUES
+    ('owner', v_owner), ('referrer', v_ref), ('stranger', v_str), ('invitee', v_inv),
+    ('P', v_p), ('P2', v_p2), ('P3', v_p3), ('Q', v_q);
+
+  WITH x AS (
+    INSERT INTO public.commission_claims (commission_id, project_id, owner_id, referrer_id,
+      total_cents, referrer_cents, upline_cents, platform_cents, upline_id, status)
+    VALUES (v_comm, v_p, v_owner, v_ref, 100000, 80000, 15000, 5000, v_owner, 'pending')
+    RETURNING id
+  )
+  INSERT INTO pg_temp._sc_ids SELECT 'C', id FROM x;
+
+  WITH x AS (
+    INSERT INTO public.commission_claims (commission_id, project_id, owner_id, referrer_id,
+      total_cents, referrer_cents, upline_cents, platform_cents, status)
+    VALUES (v_comm2, v_p2, v_owner, v_ref, 50000, 40000, 7500, 2500, 'rejected')
+    RETURNING id
+  )
+  INSERT INTO pg_temp._sc_ids SELECT 'C2', id FROM x;
+
+  WITH x AS (
+    INSERT INTO public.invites (project_id, sender_id, email, role, token)
+    VALUES (v_p, v_owner, 'sc-invitee' || d, 'architect', 'sc-invite-token-0001')
+    RETURNING id
+  )
+  INSERT INTO pg_temp._sc_ids SELECT 'INV', id FROM x;
+
+  INSERT INTO public.invites (project_id, sender_id, email, role, token) VALUES
+    (v_p2, v_owner, 'sc-newbie' || d,   'surveyor', 'sc-invite-token-0002'),
+    (v_p2, v_owner, 'sc-stranger' || d, 'surveyor', 'sc-invite-token-0003');
+
+  WITH x AS (
+    INSERT INTO public.bids (project_id, bidder_id, amount, proposal, status)
+    VALUES (v_p, v_str, 12345, 'SC proposal', 'submitted')
+    RETURNING id
+  )
+  INSERT INTO pg_temp._sc_ids SELECT 'B', id FROM x;
+
+  INSERT INTO public.tier_2_payments (user_id, stripe_checkout_session_id, status, amount_cents)
+  VALUES (v_str, 'cs_test_sc_0001', 'pending', 25000);
+
+  -- Billing row so process_referral_earnings has a real subscription to work on.
+  -- Upsert: the app may already have created one for this user.
+  WITH x AS (
+    INSERT INTO public.subscriptions (user_id, stripe_customer_id, stripe_subscription_id, stripe_price_id, status)
+    VALUES (v_str, 'cus_sc_0001', 'sub_sc_0001', 'price_sc', 'active')
+    ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status
+    RETURNING id
+  )
+  INSERT INTO pg_temp._sc_ids SELECT 'SUB', id FROM x;
+END $fx$;
+
+
+-- ── Checks ───────────────────────────────────────────────────────────────────
+DO $checks$
+DECLARE
+  d     text := '@security-check.invalid';
+  own   text := 'sc-owner@security-check.invalid';
+  ref   text := 'sc-referrer@security-check.invalid';
+  str   text := 'sc-stranger@security-check.invalid';
+  inv   text := 'sc-invitee@security-check.invalid';
+  newb  text := 'sc-newbie@security-check.invalid';
+  P  uuid := pg_temp.sc_id('P');
+  P2 uuid := pg_temp.sc_id('P2');
+  P3 uuid := pg_temp.sc_id('P3');
+  Q  uuid := pg_temp.sc_id('Q');
+  C  uuid := pg_temp.sc_id('C');
+  C2 uuid := pg_temp.sc_id('C2');
+  B  uuid := pg_temp.sc_id('B');
+  inv_id uuid := pg_temp.sc_id('INV');
+  u_owner uuid := pg_temp.sc_id('owner');
+  u_ref   uuid := pg_temp.sc_id('referrer');
+  u_str   uuid := pg_temp.sc_id('stranger');
+  u_inv   uuid := pg_temp.sc_id('invitee');
+BEGIN
+  -- F1 — users can grant themselves Tier 2 / privileged fields
+  PERFORM pg_temp.sc_blocked('F1 member grants self Tier 2', str,
+    $q$UPDATE public.users SET membership_tier = 'tier_2', tier_2_expires_at = now() + interval '10 years' WHERE auth_id = auth.uid()$q$);
+  PERFORM pg_temp.sc_blocked('F1 member marks self verified', str,
+    $q$UPDATE public.users SET is_verified = true WHERE auth_id = auth.uid()$q$);
+  PERFORM pg_temp.sc_blocked('F1 member changes own email', str,
+    $q$UPDATE public.users SET email = 'attacker@example.com' WHERE auth_id = auth.uid()$q$);
+  PERFORM pg_temp.sc_blocked('F1 member sets own Stripe Connect id', str,
+    $q$UPDATE public.users SET stripe_connect_account_id = 'acct_attacker' WHERE auth_id = auth.uid()$q$);
+  PERFORM pg_temp.sc_blocked('F1 member sets referred_by to self', str,
+    $q$UPDATE public.users SET referred_by = id WHERE auth_id = auth.uid()$q$);
+  PERFORM pg_temp.sc_blocked('F1 member creates referral loop', own,
+    format($q$UPDATE public.users SET referred_by = %L WHERE auth_id = auth.uid()$q$, u_ref));
+  PERFORM pg_temp.sc_blocked('F1 member edits another member', str,
+    format($q$UPDATE public.users SET full_name = 'pwned' WHERE id = %L$q$, u_owner));
+  PERFORM pg_temp.sc_blocked('F1 member creates profile for another account', newb,
+    $q$INSERT INTO public.users (auth_id, email, full_name) VALUES (gen_random_uuid(), 'x@example.com', 'X')$q$);
+
+  PERFORM pg_temp.sc_value('OK member edits own profile', str,
+    $q$WITH x AS (UPDATE public.users SET full_name = 'SC Stranger', bio = 'hello' WHERE auth_id = auth.uid() RETURNING 1) SELECT count(*)::text FROM x$q$, '1');
+  PERFORM pg_temp.sc_value('OK member sets referrer once while empty', str,
+    format($q$WITH x AS (UPDATE public.users SET referred_by = %L WHERE auth_id = auth.uid() RETURNING 1) SELECT count(*)::text FROM x$q$, u_ref), '1');
+  PERFORM pg_temp.sc_blocked('F1 member changes an existing referrer', str,
+    format($q$UPDATE public.users SET referred_by = %L WHERE auth_id = auth.uid()$q$, u_owner));
+  -- App signup path: register_user RPC with a spoofed email in the payload.
+  PERFORM pg_temp.sc_value('OK new member registers via register_user', newb,
+    format($q$SELECT (public.register_user(jsonb_build_object(
+              'email', 'spoofed@example.com', 'full_name', 'SC newbie', 'referred_by_id', %L)) IS NOT NULL)::text$q$, u_ref), 'true');
+  PERFORM pg_temp.sc_assert('F1 register_user stores the real sign-in email, Tier 1, referral kept',
+    format($q$SELECT membership_tier = 'tier_1' AND NOT is_verified AND referred_by = %L
+              FROM public.users WHERE email = %L$q$, u_ref, newb));
+  PERFORM pg_temp.sc_assert('F6 register_user links only invites sent to the real email',
+    format($q$SELECT EXISTS (SELECT 1 FROM public.invites i JOIN public.users u ON u.id = i.recipient_id
+              WHERE i.token = 'sc-invite-token-0002' AND u.email = %L)$q$, newb));
+
+  -- Fallback signup path: direct insert trying to set privileged columns.
+  PERFORM pg_temp.sc_value('OK new member inserts own profile row', 'sc-direct' || d,
+    format($q$WITH x AS (INSERT INTO public.users (auth_id, email, full_name, membership_tier, is_verified, stripe_connect_account_id, referred_by)
+              VALUES (auth.uid(), 'spoofed@example.com', 'SC direct', 'tier_2', true, 'acct_x', %L) RETURNING 1)
+              SELECT count(*)::text FROM x$q$, u_ref), '1');
+  PERFORM pg_temp.sc_assert('F1 direct insert forced to Tier 1, unverified, no Connect id, real email',
+    format($q$SELECT membership_tier = 'tier_1' AND NOT is_verified AND stripe_connect_account_id IS NULL
+              AND referred_by = %L FROM public.users WHERE email = %L$q$, u_ref, 'sc-direct' || d));
+
+  -- F4 — commission claims
+  PERFORM pg_temp.sc_blocked('F4 referrer approves own claim (UPDATE)', ref,
+    format($q$UPDATE public.commission_claims SET status = 'approved' WHERE id = %L$q$, C));
+  PERFORM pg_temp.sc_blocked('F4 referrer approves own claim (RPC, owner id passed)', ref,
+    format($q$SELECT public.approve_commission_claim(%L, %L)$q$, C, u_owner));
+  PERFORM pg_temp.sc_blocked('F4 referrer approves own claim (RPC as self)', ref,
+    format($q$SELECT public.approve_commission_claim(%L, NULL)$q$, C));
+  PERFORM pg_temp.sc_blocked('F4 owner rewrites claim amounts', own,
+    format($q$UPDATE public.commission_claims SET referrer_cents = 1 WHERE id = %L$q$, C));
+  PERFORM pg_temp.sc_blocked('F4 referrer inserts a claim directly', ref,
+    format($q$INSERT INTO public.commission_claims (commission_id, project_id, owner_id, referrer_id, total_cents, referrer_cents, upline_cents, platform_cents)
+              SELECT id, project_id, owner_id, %L, 1, 1, 0, 0 FROM public.post_commissions WHERE project_id = %L$q$, u_ref, P3));
+  PERFORM pg_temp.sc_blocked('F4 claim submitted on behalf of another member', ref,
+    format($q$SELECT public.submit_commission_claim(%L, %L, 'X', 'x@example.com', 'architect')$q$, P2, u_str));
+  PERFORM pg_temp.sc_blocked('F4 owner claims commission on own project', own,
+    format($q$SELECT public.submit_commission_claim(%L, NULL, 'X', 'x@example.com', 'architect')$q$, P2));
+  PERFORM pg_temp.sc_blocked('F4 Tier 1 member claims a commission', str,
+    format($q$SELECT public.submit_commission_claim(%L, NULL, 'X', 'x@example.com', 'architect')$q$, P2));
+
+  PERFORM pg_temp.sc_value('OK owner approves claim via RPC', own,
+    format($q$SELECT 'done' FROM (SELECT public.approve_commission_claim(%L, %L)) s$q$, C, u_owner), 'done');
+  PERFORM pg_temp.sc_assert('OK approval created payout rows',
+    format($q$SELECT (SELECT status::text FROM public.commission_claims WHERE id = %L) = 'approved'
+              AND (SELECT count(*) FROM public.commission_payouts WHERE claim_id = %L) = 3$q$, C, C));
+  PERFORM pg_temp.sc_blocked('F4 owner marks claim paid without charging', own,
+    format($q$UPDATE public.commission_claims SET status = 'paid' WHERE id = %L$q$, C));
+  PERFORM pg_temp.sc_value('OK Tier 2 member submits a claim', ref,
+    format($q$SELECT (public.submit_commission_claim(%L, NULL, 'Ann', 'ann@example.com', 'architect') IS NOT NULL)::text$q$, P2), 'true');
+  PERFORM pg_temp.sc_value('OK referrer disputes a rejected claim', ref,
+    format($q$WITH x AS (UPDATE public.commission_claims SET status = 'disputed', evidence_notes = 'I introduced them' WHERE id = %L RETURNING 1) SELECT count(*)::text FROM x$q$, C2), '1');
+
+  -- F6 — projects, members, invites, bids
+  PERFORM pg_temp.sc_blocked('F6 member joins another''s project directly', str,
+    format($q$INSERT INTO public.project_members (project_id, user_id, role, status) VALUES (%L, %L, 'architect', 'accepted')$q$, P, u_str));
+  PERFORM pg_temp.sc_blocked('F6 member invites people to another''s project', str,
+    format($q$INSERT INTO public.invites (project_id, sender_id, email, role) VALUES (%L, %L, 'friend@example.com', 'architect')$q$, P, u_str));
+  PERFORM pg_temp.sc_blocked('F6 member accepts an invite sent to someone else', str,
+    $q$SELECT public.accept_invite('sc-invite-token-0001')$q$);
+  PERFORM pg_temp.sc_blocked('F6 sender redirects an invite to another email', own,
+    format($q$UPDATE public.invites SET email = 'attacker@example.com' WHERE id = %L$q$, inv_id));
+
+  PERFORM pg_temp.sc_value('OK owner invites to own project', own,
+    format($q$WITH x AS (INSERT INTO public.invites (project_id, sender_id, email, role) VALUES (%L, %L, 'colleague@example.com', 'surveyor') RETURNING 1) SELECT count(*)::text FROM x$q$, P, u_owner), '1');
+  PERFORM pg_temp.sc_value('OK invitee accepts own invite', inv,
+    $q$SELECT (public.accept_invite('sc-invite-token-0001') IS NOT NULL)::text$q$, 'true');
+  PERFORM pg_temp.sc_assert('OK invitee is now an accepted member',
+    format($q$SELECT EXISTS (SELECT 1 FROM public.project_members WHERE project_id = %L AND user_id = %L AND status = 'accepted')$q$, P, u_inv));
+  PERFORM pg_temp.sc_blocked('F6 member moves own membership to another project', inv,
+    format($q$UPDATE public.project_members SET project_id = %L WHERE user_id = public.my_user_id()$q$, Q));
+  PERFORM pg_temp.sc_value('OK member links invites sent to own email', str,
+    format($q$SELECT public.link_pending_invites_for_email(%L, 'ignored@example.com')::text$q$, u_str), '1');
+  PERFORM pg_temp.sc_blocked('F6 member links another member''s invites', str,
+    format($q$SELECT public.link_pending_invites_for_email(%L, %L)$q$, u_inv, inv));
+
+  PERFORM pg_temp.sc_blocked('F6 bidder accepts own bid', str,
+    format($q$UPDATE public.bids SET status = 'accepted' WHERE id = %L$q$, B));
+  PERFORM pg_temp.sc_blocked('F6 owner rewrites a bid amount', own,
+    format($q$UPDATE public.bids SET amount = 1 WHERE id = %L$q$, B));
+  PERFORM pg_temp.sc_value('OK owner shortlists a bid', own,
+    format($q$WITH x AS (UPDATE public.bids SET status = 'shortlisted', reviewed_at = now() WHERE id = %L RETURNING 1) SELECT count(*)::text FROM x$q$, B), '1');
+  PERFORM pg_temp.sc_value('OK bidder withdraws own bid (app payload)', str,
+    format($q$WITH x AS (UPDATE public.bids SET status = 'withdrawn', reviewed_at = now(), updated_at = now() WHERE id = %L RETURNING 1) SELECT count(*)::text FROM x$q$, B), '1');
+
+  PERFORM pg_temp.sc_blocked('F6 owner self-verifies project authority', own,
+    format($q$UPDATE public.projects SET authority_post_verified = true WHERE id = %L$q$, P));
+  PERFORM pg_temp.sc_blocked('F6 owner changes LinqSync fee after publish', own,
+    format($q$UPDATE public.projects SET linqsync_fee_pct = 0 WHERE id = %L$q$, P));
+  PERFORM pg_temp.sc_blocked('F6 LinqSync fee above 100 percent', own,
+    format($q$INSERT INTO public.projects (owner_id, title, project_type, status, linqsync_fee_pct) VALUES (%L, 'SC bad fee', 'commercial', 'active', 150)$q$, u_owner));
+  PERFORM pg_temp.sc_value('OK publish with authority document (flag forced false)', own,
+    format($q$WITH x AS (INSERT INTO public.projects (owner_id, title, project_type, status, authority_post_verified, linqsync_fee_pct)
+              VALUES (%L, 'SC published', 'commercial', 'active', true, 8) RETURNING authority_post_verified)
+              SELECT authority_post_verified::text FROM x$q$, u_owner), 'false');
+  PERFORM pg_temp.sc_blocked('F6 Tier 2 member attaches commission to another''s project', ref,
+    format($q$INSERT INTO public.post_commissions (project_id, owner_id, total_cents) VALUES (%L, %L, 1000)$q$, Q, u_ref));
+  PERFORM pg_temp.sc_value('OK owner attaches commission to own project', own,
+    format($q$WITH x AS (INSERT INTO public.post_commissions (project_id, owner_id, total_cents) VALUES (%L, %L, 5000) RETURNING 1) SELECT count(*)::text FROM x$q$, P3, u_owner), '1');
+
+  -- F7 — anonymous read exposure
+  PERFORM pg_temp.sc_blocked('F7 anon reads member emails', 'anon',
+    $q$SELECT email FROM public.users$q$);
+  PERFORM pg_temp.sc_blocked('F7 anon reads referral tree', 'anon',
+    $q$SELECT * FROM public.referral_tree$q$);
+  PERFORM pg_temp.sc_value('OK anon reads public profiles', 'anon',
+    format($q$SELECT count(*)::text FROM public.public_profiles WHERE id = %L$q$, u_owner), '1');
+  PERFORM pg_temp.sc_value('OK anon reads an open-bids project (public brief)', 'anon',
+    format($q$SELECT count(*)::text FROM public.projects WHERE id = %L$q$, P), '1');
+  PERFORM pg_temp.sc_assert('F7 public_profiles exposes no email or billing columns',
+    $q$SELECT NOT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'public_profiles'
+         AND column_name IN ('email', 'auth_id', 'referral_code', 'referred_by', 'membership_tier', 'stripe_connect_account_id'))$q$);
+
+  -- Server-only functions and tables
+  -- Arguments are valid, so each call would succeed if the member were allowed to make it.
+  PERFORM pg_temp.sc_blocked('Member calls admin_set_commission_rate', str,
+    $q$SELECT public.admin_set_commission_rate(5::smallint, 1.5::numeric, NULL::uuid)$q$);
+  PERFORM pg_temp.sc_blocked('Member calls process_referral_earnings', str,
+    format($q$SELECT public.process_referral_earnings(%L, 'in_sc_0001', 1000)$q$, pg_temp.sc_id('SUB')));
+  PERFORM pg_temp.sc_blocked('Member calls run_monthly_payout_batch', str,
+    $q$SELECT count(*) FROM public.run_monthly_payout_batch(current_date - 30, current_date)$q$);
+  PERFORM pg_temp.sc_blocked('Member calls mark_invites_responded_for_email', str,
+    format($q$SELECT public.mark_invites_responded_for_email(%L, 'x@example.com')$q$, P));
+  PERFORM pg_temp.sc_blocked('Member inserts a Tier 2 payment', str,
+    format($q$INSERT INTO public.tier_2_payments (user_id, status, amount_cents) VALUES (%L, 'paid', 25000)$q$, u_str));
+  PERFORM pg_temp.sc_blocked('Member marks own Tier 2 payment paid', str,
+    $q$UPDATE public.tier_2_payments SET status = 'paid' WHERE stripe_checkout_session_id = 'cs_test_sc_0001'$q$);
+  PERFORM pg_temp.sc_value('OK member reads own Tier 2 payments', str,
+    $q$SELECT count(*)::text FROM public.tier_2_payments WHERE stripe_checkout_session_id = 'cs_test_sc_0001'$q$, '1');
+  PERFORM pg_temp.sc_value('Member cannot read others'' Tier 2 payments', ref,
+    $q$SELECT count(*)::text FROM public.tier_2_payments WHERE stripe_checkout_session_id = 'cs_test_sc_0001'$q$, '0');
+  PERFORM pg_temp.sc_blocked('Anon inserts guest response directly', 'anon',
+    format($q$INSERT INTO public.guest_responses (project_id, message) VALUES (%L, 'spam')$q$, P));
+
+  -- Structural checks
+  PERFORM pg_temp.sc_assert('Every SECURITY DEFINER function pins search_path',
+    $q$SELECT NOT EXISTS (
+       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.prosecdef
+         AND NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}'::text[])) c(s) WHERE c.s LIKE 'search_path=%'))$q$);
+  PERFORM pg_temp.sc_assert('Referral and analytics views run as the caller',
+    $q$SELECT bool_and(coalesce(c.reloptions, '{}'::text[]) @> ARRAY['security_invoker=true'])
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relname IN ('brief_analytics', 'referral_tree', 'referral_dashboard',
+                           'downline_summary', 'commission_analytics', 'full_earnings')$q$);
+  PERFORM pg_temp.sc_assert('tier_2_payments has RLS enabled',
+    $q$SELECT relrowsecurity FROM pg_class WHERE oid = 'public.tier_2_payments'::regclass$q$);
+END $checks$;
+
+
+-- ── Report (always rolls back) ───────────────────────────────────────────────
+DO $report$
+DECLARE
+  v_total  int;
+  v_failed int;
+  v_lines  text;
+BEGIN
+  PERFORM pg_temp.sc_as(NULL);
+  SELECT count(*),
+         count(*) FILTER (WHERE NOT passed),
+         string_agg(format('%s  %s%s', CASE WHEN passed THEN 'PASS' ELSE 'FAIL' END, label,
+                           CASE WHEN detail IS NULL THEN '' ELSE '  — ' || detail END),
+                    E'\n' ORDER BY n)
+  INTO v_total, v_failed, v_lines
+  FROM pg_temp._sc_results;
+
+  IF v_failed > 0 THEN
+    RAISE EXCEPTION E'SECURITY CHECKS FAILED: % of % (all test data rolled back)\n%', v_failed, v_total, v_lines;
+  END IF;
+  RAISE EXCEPTION E'SECURITY CHECKS PASSED: %/% (this error is expected — it rolls back all test data)\n%', v_total, v_total, v_lines;
+END $report$;
+
+ROLLBACK;

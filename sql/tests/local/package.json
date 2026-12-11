@@ -1,0 +1,12 @@
+{
+  "name": "linqsync-db-security-tests",
+  "private": true,
+  "type": "module",
+  "description": "Runs sql/tests/security_checks.sql against an in-process Postgres (PGlite) with the full LinqSync schema.",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16"
+  }
+}
