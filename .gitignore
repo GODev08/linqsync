@@ -1,0 +1,25 @@
+# Dependencies & build output
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables — never commit real keys (.env.example is the template)
+.env
+.env.*
+!.env.example
+
+# Supabase CLI local state (contains the linked project ref)
+**/supabase/.temp/
+.supabase/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

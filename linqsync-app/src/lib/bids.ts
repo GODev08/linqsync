@@ -1,0 +1,156 @@
+import { supabase } from './supabase';
+import type { Bid, BidStatus, Project } from '../types/database';
+
+export const OWNER_BID_STATUSES: BidStatus[] = [
+  'under_review',
+  'shortlisted',
+  'accepted',
+  'rejected',
+];
+
+export type BidWithProject = Bid & {
+  project: Pick<Project, 'id' | 'title' | 'location' | 'status' | 'visibility' | 'owner_id'> | null;
+};
+
+export type BidWithBidderProfile = Bid & {
+  bidder: { id: string; full_name: string; avatar_url: string | null; role: string; firm_name?: string | null } | null;
+};
+
+export async function submitBid(params: {
+  projectId: string;
+  bidderId: string;
+  amount: number | null;
+  proposal: string;
+}): Promise<{ ok: true; bid: Bid } | { ok: false; error: string }> {
+  const proposal = params.proposal.trim();
+  if (!proposal) {
+    return { ok: false, error: 'Proposal is required.' };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await supabase
+    .from('bids')
+    .insert({
+      project_id: params.projectId,
+      bidder_id: params.bidderId,
+      amount: params.amount,
+      proposal,
+      status: 'submitted',
+    } as any)
+    .select()
+    .single();
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, bid: data as Bid };
+}
+
+export async function updateBidStatus(
+  bidId: string,
+  status: BidStatus,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await supabase
+    .from('bids')
+    .update({
+      status,
+      reviewed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    } as any)
+    .eq('id', bidId);
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function withdrawBid(bidId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  return updateBidStatus(bidId, 'withdrawn');
+}
+
+export function canSubmitOnProject(
+  project: Pick<Project, 'visibility' | 'status' | 'owner_id'>,
+  userId: string | undefined,
+  existingBid: boolean,
+): { allowed: boolean; reason?: string } {
+  if (!userId) return { allowed: false, reason: 'Sign in to submit a bid.' };
+  if (project.owner_id === userId) {
+    return { allowed: false, reason: 'You own this project.' };
+  }
+  if (existingBid) {
+    return { allowed: false, reason: 'You already submitted a bid on this project.' };
+  }
+  if (project.visibility !== 'open_bids') {
+    return {
+      allowed: false,
+      reason: 'This brief is invite-only. Ask the owner for an invite or respond via their share link.',
+    };
+  }
+  if (!['active', 'draft'].includes(project.status)) {
+    return { allowed: false, reason: `Bidding is closed (project status: ${project.status}).` };
+  }
+  return { allowed: true };
+}
+
+export async function loadMyBids(userId: string): Promise<BidWithProject[]> {
+  const { data, error } = await supabase
+    .from('bids')
+    .select('*, project:project_id(id, title, location, status, visibility, owner_id)')
+    .eq('bidder_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.warn('[bids] loadMyBids:', error.message);
+    return [];
+  }
+  return (data ?? []) as BidWithProject[];
+}
+
+export async function loadIncomingBids(ownerId: string): Promise<BidWithBidderProfile[]> {
+  const { data: projects } = await supabase.from('projects').select('id').eq('owner_id', ownerId);
+  const projectIds = (projects ?? []).map((p) => p.id);
+  if (projectIds.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from('bids')
+    .select('*, bidder:bidder_id(id, full_name, avatar_url, role, firm_name)')
+    .in('project_id', projectIds)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.warn('[bids] loadIncomingBids:', error.message);
+    return [];
+  }
+  return (data ?? []) as BidWithBidderProfile[];
+}
+
+export async function loadOpenBidProjects(
+  userId: string,
+): Promise<(Project & { my_bid_id?: string | null })[]> {
+  const { data: projects, error } = await supabase
+    .from('projects')
+    .select('*')
+    .eq('visibility', 'open_bids')
+    .in('status', ['active', 'draft'])
+    .neq('owner_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(40);
+
+  if (error || !projects?.length) return [];
+
+  const { data: myBids } = await supabase
+    .from('bids')
+    .select('id, project_id')
+    .eq('bidder_id', userId)
+    .in(
+      'project_id',
+      projects.map((p) => p.id),
+    );
+
+  const bidByProject = Object.fromEntries((myBids ?? []).map((b) => [b.project_id, b.id]));
+
+  return projects.map((p) => ({
+    ...(p as Project),
+    my_bid_id: bidByProject[p.id] ?? null,
+  }));
+}

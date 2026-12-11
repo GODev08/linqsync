@@ -1,0 +1,3 @@
+-- Deprecated: billing lives on subscriptions. Run:
+--   sql/subscriptions_card_on_file.sql
+-- Then (if needed): sql/stripe_pay_per_use.sql for posting-fee tables + RLS helpers.

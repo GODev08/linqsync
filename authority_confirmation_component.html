@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --orange:#D4500A;--orange-lt:#FDF0E8;--orange-dk:#A03C06;
+  --steel:#1C2B3A;--green:#1A6645;--green-lt:#E5F3EC;
+  --gold:#C9940A;--gold-lt:#FEF8E6;--surface:#fff;
+  --surface2:#F0EDE5;--border:#E0DBD0;--muted:#666;--faint:#999;--ink:#0D0D0D;--ink2:#2A2A2A;
+  --bg:#F7F5F0;
+}
+body{font-family:'Instrument Sans',sans-serif;background:var(--bg);color:var(--ink);padding:2rem;max-width:640px;margin:0 auto}
+.section-label{font-size:0.68rem;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:var(--muted);margin-bottom:0.75rem;display:flex;align-items:center;gap:6px}
+.auth-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:1rem}
+.auth-hdr{background:var(--steel);padding:0.85rem 1.25rem;display:flex;align-items:center;gap:8px}
+.auth-hdr-title{font-size:0.88rem;font-weight:600;color:#fff}
+.auth-hdr-sub{font-size:0.72rem;color:rgba(255,255,255,0.45);margin-top:2px}
+.auth-body{padding:1.1rem 1.25rem}
+.auth-types{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:1rem}
+.at-opt{border:1px solid var(--border);border-radius:10px;padding:0.75rem;cursor:pointer;background:var(--surface2);transition:0.15s}
+.at-opt:hover{border-color:var(--orange)}
+.at-opt.on{border-color:var(--orange);background:var(--orange-lt)}
+.at-opt-icon{font-size:1.4rem;margin-bottom:0.3rem}
+.at-opt-label{font-size:0.82rem;font-weight:600;color:var(--ink);margin-bottom:2px}
+.at-opt.on .at-opt-label{color:var(--orange)}
+.at-opt-sub{font-size:0.72rem;color:var(--muted);line-height:1.4}
+.doc-upload{background:var(--surface2);border:1px dashed var(--border);border-radius:10px;padding:1rem;text-align:center;cursor:pointer;transition:0.15s;margin-bottom:1rem}
+.doc-upload:hover{border-color:var(--orange);background:var(--orange-lt)}
+.doc-upload.has-file{border-style:solid;border-color:var(--green);background:var(--green-lt)}
+.du-title{font-size:0.82rem;font-weight:600;color:var(--ink);margin-bottom:3px}
+.du-sub{font-size:0.75rem;color:var(--muted)}
+.du-types{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.du-type{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-size:0.65rem;color:var(--muted)}
+.badge-preview{display:flex;gap:8px;margin-bottom:1rem}
+.bp-item{flex:1;border:1px solid var(--border);border-radius:10px;padding:0.75rem;text-align:center}
+.bp-badge{display:inline-flex;align-items:center;gap:4px;border-radius:5px;padding:3px 8px;font-size:0.7rem;font-weight:600;margin-bottom:5px}
+.bp-badge.verified{background:var(--green-lt);color:var(--green)}
+.bp-badge.unverified{background:var(--gold-lt);color:var(--gold)}
+.bp-desc{font-size:0.72rem;color:var(--muted);line-height:1.45}
+.declaration-box{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1rem}
+.decl-text{font-size:0.78rem;color:var(--muted);line-height:1.65;margin-bottom:0.75rem;font-style:italic}
+.decl-text strong{color:var(--ink);font-style:normal}
+.check-row{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+.check-box{width:20px;height:20px;border-radius:5px;border:1px solid var(--border);background:var(--surface);flex-shrink:0;display:flex;align-items:center;justify-content:center;margin-top:1px;transition:0.15s}
+.check-box.checked{background:var(--green);border-color:var(--green);color:#fff}
+.check-label{font-size:0.78rem;color:var(--ink);line-height:1.55;font-weight:500}
+.timestamp-row{display:flex;align-items:center;gap:6px;margin-top:0.65rem;padding-top:0.65rem;border-top:1px solid var(--border);font-size:0.72rem;color:var(--muted)}
+.publish-btn{width:100%;background:var(--surface2);color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:0.85rem;font-size:0.9rem;font-weight:600;cursor:not-allowed;display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:0.5rem;transition:0.2s;font-family:'Instrument Sans',sans-serif}
+.publish-btn.ready{background:var(--orange);color:#fff;border-color:var(--orange);cursor:pointer}
+.publish-btn.ready:hover{background:var(--orange-dk)}
+.publish-note{text-align:center;font-size:0.72rem;color:var(--muted);line-height:1.5}
+.step-bar{display:flex;gap:3px;margin-bottom:1.25rem}
+.si{flex:1;height:3px;border-radius:2px;background:var(--border)}
+.si.done{background:var(--green)}
+.si.active{background:var(--orange)}
+</style>
+</head>
+<body>
+
+<div class="step-bar">
+  <div class="si done"></div>
+  <div class="si done"></div>
+  <div class="si done"></div>
+  <div class="si active"></div>
+</div>
+
+<div class="section-label">🛡️ Step 4 of 4 — Authority confirmation</div>
+
+<div class="auth-card">
+  <div class="auth-hdr">
+    <div>
+      <div class="auth-hdr-title">Confirm your authority to post this project</div>
+      <div class="auth-hdr-sub">Required before publishing · takes 60 seconds</div>
+    </div>
+  </div>
+  <div class="auth-body">
+
+    <p style="font-size:0.78rem;color:var(--muted);margin-bottom:0.85rem;line-height:1.55">LinqSync requires all project posters to confirm they have authority to solicit bids, invite professionals, and offer commissions on this project. Select the option that describes your relationship to this project.</p>
+
+    <div class="auth-types">
+      <div class="at-opt" onclick="selectAuth(this)">
+        <div class="at-opt-icon">🏠</div>
+        <div class="at-opt-label">Property owner</div>
+        <div class="at-opt-sub">I own the property or asset this project relates to</div>
+      </div>
+      <div class="at-opt" onclick="selectAuth(this)">
+        <div class="at-opt-icon">📋</div>
+        <div class="at-opt-label">Authorized representative</div>
+        <div class="at-opt-sub">I am acting on behalf of the owner under a signed agreement</div>
+      </div>
+      <div class="at-opt" onclick="selectAuth(this)">
+        <div class="at-opt-icon">🏗️</div>
+        <div class="at-opt-label">Primary developer / GC</div>
+        <div class="at-opt-sub">I hold a development agreement or primary contract for this project</div>
+      </div>
+      <div class="at-opt" onclick="selectAuth(this)">
+        <div class="at-opt-icon">💼</div>
+        <div class="at-opt-label">Investor / sponsor</div>
+        <div class="at-opt-sub">I have financial authority to commission work on this project</div>
+      </div>
+    </div>
+
+    <div style="font-size:0.68rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.5rem">Supporting document <span style="color:var(--green);font-weight:400;text-transform:none;letter-spacing:0;font-size:0.72rem">(optional — adds Verified badge)</span></div>
+
+    <div class="doc-upload" onclick="uploadDoc()">
+      <div class="du-title" id="upload-title">📎 Upload supporting document</div>
+      <div class="du-sub" id="upload-sub">Drag and drop or click to browse</div>
+      <div class="du-types">
+        <span class="du-type">Owner authorization</span>
+        <span class="du-type">Signed contract</span>
+        <span class="du-type">Letter of intent</span>
+        <span class="du-type">Proof of ownership</span>
+        <span class="du-type">Development agreement</span>
+      </div>
+    </div>
+
+    <div class="badge-preview">
+      <div class="bp-item">
+        <div class="bp-badge verified">✓ Verified post</div>
+        <div class="bp-desc">With document uploaded. Attracts more serious responses from professionals.</div>
+      </div>
+      <div class="bp-item">
+        <div class="bp-badge unverified">○ Self-declared</div>
+        <div class="bp-desc">Declaration only. Document can be added later to upgrade to Verified.</div>
+      </div>
+    </div>
+
+    <div class="declaration-box">
+      <div class="decl-text">
+        <strong>By checking the box below you confirm:</strong> I have the legal authority to post this project, solicit bids, invite professionals, and offer the referral commission described. I understand that posting without proper authority violates LinqSync's Terms of Service and may result in account termination. I acknowledge that the timestamp of this declaration will be recorded against my account.
+      </div>
+      <div class="check-row" onclick="toggleCheck()">
+        <div class="check-box" id="check-box">✓</div>
+        <div class="check-label">I confirm I have authority to post this project and offer the commission stated. I agree to LinqSync's Project Posting Terms.</div>
+      </div>
+      <div class="timestamp-row" id="timestamp-row" style="display:none">
+        🕐 Declaration recorded · <span id="ts-val"></span> · IP logged
+      </div>
+    </div>
+
+    <button class="publish-btn" id="publish-btn">🔒 <span id="pub-text">Select authority type and confirm declaration to publish</span></button>
+    <p class="publish-note" id="pub-note">Both steps required before your brief can go live.</p>
+
+  </div>
+</div>
+
+<script>
+let authOk = false, declared = false, docUp = false;
+
+function selectAuth(el) {
+  document.querySelectorAll('.at-opt').forEach(o => o.classList.remove('on'));
+  el.classList.add('on');
+  authOk = true;
+  update();
+}
+
+function uploadDoc() {
+  docUp = !docUp;
+  const box = document.querySelector('.doc-upload');
+  document.getElementById('upload-title').textContent = docUp ? '✅ Owner_Authorization.pdf uploaded' : '📎 Upload supporting document';
+  document.getElementById('upload-sub').textContent = docUp ? 'Your brief will show a Verified badge · click to remove' : 'Drag and drop or click to browse';
+  box.classList.toggle('has-file', docUp);
+  update();
+}
+
+function toggleCheck() {
+  declared = !declared;
+  const box = document.getElementById('check-box');
+  const ts = document.getElementById('timestamp-row');
+  box.classList.toggle('checked', declared);
+  box.style.color = declared ? '#fff' : 'transparent';
+  ts.style.display = declared ? 'flex' : 'none';
+  if (declared) {
+    const n = new Date();
+    document.getElementById('ts-val').textContent = n.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' ' + n.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'});
+  }
+  update();
+}
+
+function update() {
+  const btn = document.getElementById('publish-btn');
+  const txt = document.getElementById('pub-text');
+  const note = document.getElementById('pub-note');
+  const ready = authOk && declared;
+  btn.className = 'publish-btn' + (ready ? ' ready' : '');
+  if (ready) {
+    txt.textContent = docUp ? '✓ Publish verified brief + activate commission' : '✓ Publish brief + activate commission';
+    note.textContent = docUp ? 'Verified badge will appear on your brief. Commission goes live on publish.' : 'Self-declared. Upload a document anytime to upgrade to Verified.';
+    btn.onclick = () => alert('Brief published! Your authority declaration has been recorded and your commission is now active.');
+  } else {
+    txt.textContent = !authOk ? 'Select your authority type to continue' : 'Check the declaration box to publish';
+    note.textContent = 'Both steps required before your brief can go live.';
+    btn.onclick = null;
+  }
+}
+
+document.getElementById('check-box').style.color = 'transparent';
+</script>
+</body>
+</html>

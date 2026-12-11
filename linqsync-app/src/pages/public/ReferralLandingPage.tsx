@@ -1,0 +1,104 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+import { supabase } from '../../lib/supabase';
+import type { User } from '../../types/database';
+import { ArrowRight } from 'lucide-react';
+import { LinqLogo } from '../../components/brand/LinqLogo';
+import { LinqLogoMark } from '../../components/brand/LinqLogoMark';
+import { Avatar } from '../../components/ui/Avatar';
+import { getRoleLabel } from '../../lib/utils';
+import { COMMISSION_RATES } from '../../lib/constants';
+
+export function ReferralLandingPage() {
+  const [params] = useSearchParams();
+  const refCode = params.get('ref') ?? '';
+  const [referrer, setReferrer] = useState<User | null>(null);
+
+  useEffect(() => {
+    if (!refCode) return;
+    supabase.from('users').select('*').eq('referral_code', refCode).maybeSingle().then(({ data }) => {
+      if (data) setReferrer(data);
+    });
+  }, [refCode]);
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between max-w-6xl mx-auto">
+        <LinqLogo variant="light" linkTo="/" />
+        <Link to="/login" className="btn-secondary btn-sm">Sign in</Link>
+      </header>
+
+      <div className="max-w-4xl mx-auto px-4 py-16 text-center">
+        {referrer ? (
+          <div className="mb-8 inline-flex flex-col items-center gap-3 bg-white rounded-2xl px-8 py-5 shadow-sm border border-gray-200">
+            <Avatar src={referrer.avatar_url} name={referrer.full_name} size="lg" />
+            <div>
+              <p className="text-sm text-gray-500">Invited by</p>
+              <p className="font-bold text-gray-900">{referrer.full_name}</p>
+              <p className="text-sm text-primary-600">{getRoleLabel(referrer.role)}</p>
+            </div>
+          </div>
+        ) : (
+          <LinqLogoMark size={64} className="mx-auto mb-6" />
+        )}
+
+        <h1 className="text-5xl font-bold text-gray-900 leading-tight mb-4">
+          You're invited to<br />
+          <span className="text-primary-600">LinqSync</span>
+        </h1>
+        <p className="text-xl text-gray-500 mb-8 max-w-2xl mx-auto">
+          The professional network built for construction and real estate. Post projects, find talent, and earn referral commissions.
+        </p>
+
+        <Link
+          to={refCode ? `/signup?ref=${refCode}` : '/signup'}
+          className="btn-primary btn-lg text-base px-8"
+        >
+          Create your free account <ArrowRight size={18} />
+        </Link>
+        <p className="text-sm text-gray-400 mt-3">Free to join · Card required only when you publish a brief</p>
+
+        {/* Features */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-16 text-left">
+          {[
+            { title: 'Professional Card', desc: 'Get a shareable profile with QR code. Share it with anyone — no login needed.' },
+            { title: 'Post & Bid on Projects', desc: 'Post your projects, invite professionals, and manage bids in one place.' },
+            { title: 'Earn Referral Commissions', desc: 'Earn on post commissions and network activity when professionals you refer close deals.' },
+          ].map((f) => (
+            <div key={f.title} className="card card-body">
+              <h3 className="font-bold text-gray-900 mb-2">{f.title}</h3>
+              <p className="text-sm text-gray-500">{f.desc}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Commission table */}
+        <div className="mt-12 card overflow-hidden">
+          <div className="card-header">
+            <h3 className="font-semibold text-gray-900">Referral Commission Structure</h3>
+          </div>
+          <div className="divide-y divide-gray-100">
+            {COMMISSION_RATES.map((r) => (
+              <div key={r.level} className="px-6 py-3 flex items-center justify-between text-sm">
+                <span className="text-gray-600">Level {r.level} referral</span>
+                <div className="flex items-center gap-3">
+                  <span className="badge-primary">{r.rate}%</span>
+                  <span className="font-semibold text-gray-900">of qualifying referral earnings</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-12">
+          <Link
+            to={refCode ? `/signup?ref=${refCode}` : '/signup'}
+            className="btn-primary btn-lg text-base px-10"
+          >
+            Join now — free to start
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
