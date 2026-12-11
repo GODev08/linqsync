@@ -13,6 +13,15 @@ build/
 **/supabase/.temp/
 .supabase/
 
+# Database backups and live-schema snapshots — keep outside the repo, never commit
+backups/
+*.dump
+backup_*.sql
+snapshot_*.json
+
+# Vercel CLI local link
+.vercel/
+
 # Logs
 *.log
 npm-debug.log*
