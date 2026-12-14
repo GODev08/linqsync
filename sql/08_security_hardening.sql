@@ -68,6 +68,58 @@ ALTER TYPE public.claim_status ADD VALUE IF NOT EXISTS 'charging';
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
+--  0b. DATA API GRANTS
+--      Supabase projects created recently no longer give the API roles
+--      (anon, authenticated, service_role) SELECT/INSERT/UPDATE/DELETE on new
+--      public tables — only TRUNCATE/REFERENCES/TRIGGER. The app relies on RLS
+--      for row access (every table below has RLS and policies), so grant the
+--      row privileges explicitly. Sections 3, 4, 8 and 9 then narrow them again
+--      (users and views from anon, claim inserts, tier_2_payments writes).
+--      On older projects that granted ALL by default this is a no-op.
+--      Explicit list on purpose: re-running this file must never expose a
+--      table added later — grant new tables in their own migration.
+-- ─────────────────────────────────────────────────────────────────────────────
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.bids,
+  public.card_views,
+  public.commission_claim_charges,
+  public.commission_claims,
+  public.commission_payouts,
+  public.connections,
+  public.guest_responses,
+  public.invites,
+  public.messages,
+  public.notifications,
+  public.post_commissions,
+  public.professional_cards,
+  public.project_brief_views,
+  public.project_chunks,
+  public.project_members,
+  public.project_posting_charges,
+  public.projects,
+  public.referral_commission_rates,
+  public.referral_earnings,
+  public.referral_payouts,
+  public.subscriptions,
+  public.tagged_share_links,
+  public.tier_2_payments,
+  public.users
+TO anon, authenticated, service_role;
+
+-- Read-only analytics views (security_invoker, see section 8).
+GRANT SELECT ON TABLE
+  public.brief_analytics,
+  public.commission_analytics,
+  public.downline_summary,
+  public.full_earnings,
+  public.referral_dashboard,
+  public.referral_tree
+TO authenticated, service_role;
+
+
+-- ─────────────────────────────────────────────────────────────────────────────
 --  1. HELPERS
 -- ─────────────────────────────────────────────────────────────────────────────
 

@@ -77,9 +77,11 @@ $$;
 
 GRANT ALL ON storage.buckets, storage.objects TO anon, authenticated, service_role;
 
--- Supabase grants the API roles full table/function privileges on public and
--- relies on RLS for row access. Mirror that so grants behave like production.
+-- Default privileges of a current Supabase project (verified on the production
+-- project, Dec 2026): tables that `postgres` creates in public give the API
+-- roles only TRUNCATE/REFERENCES/TRIGGER/MAINTAIN — no SELECT/INSERT/UPDATE/
+-- DELETE — and sequences nothing. Functions keep PostgreSQL's default EXECUTE
+-- for PUBLIC. Older projects granted ALL; 08_security_hardening.sql now grants
+-- the row privileges explicitly so it works on both.
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLES TO anon, authenticated, service_role;

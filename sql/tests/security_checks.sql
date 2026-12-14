@@ -9,8 +9,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 67/67 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 67 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 69/69 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 69 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -423,6 +423,21 @@ BEGIN
                            'downline_summary', 'commission_analytics', 'full_earnings')$q$);
   PERFORM pg_temp.sc_assert('tier_2_payments has RLS enabled',
     $q$SELECT relrowsecurity FROM pg_class WHERE oid = 'public.tier_2_payments'::regclass$q$);
+  -- Edge functions use the service-role key: it bypasses RLS but still needs
+  -- table privileges (new Supabase projects no longer grant them by default).
+  PERFORM pg_temp.sc_assert('OK service role (edge functions) can read and write every app table',
+    $q$SELECT bool_and(has_table_privilege('service_role', c.oid, 'SELECT')
+                   AND has_table_privilege('service_role', c.oid, 'INSERT')
+                   AND has_table_privilege('service_role', c.oid, 'UPDATE')
+                   AND has_table_privilege('service_role', c.oid, 'DELETE'))
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r'$q$);
+  PERFORM pg_temp.sc_assert('Every table the API roles can reach has RLS enabled',
+    $q$SELECT NOT EXISTS (
+       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+         AND (has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+              OR has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE')))$q$);
 END $checks$;
 
 
