@@ -14,7 +14,7 @@ import {
   pipelineStepForBid,
   stageLabel,
 } from '../lib/collaborationRoom';
-import { calcCommission, DEFAULT_COMMISSION, formatUsdFromCents, type CommissionSplit } from '../lib/commission';
+import { calcCommission, formatUsdFromCents, type CommissionSplit } from '../lib/commission';
 import { sendProjectInvite, isValidInviteContact } from '../lib/invites';
 import { SendInviteRow } from '../components/invites/SendInviteRow';
 import { updateBidStatus as updateBidStatusApi } from '../lib/bids';
@@ -69,7 +69,7 @@ export function ProjectCollaborationRoomPage() {
   const [bids, setBids] = useState<BidRow[]>([]);
   const [guestResponses, setGuestResponses] = useState<GuestResponse[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
-  const [commission, setCommission] = useState<CommissionSplit>(DEFAULT_COMMISSION);
+  const [commission, setCommission] = useState<CommissionSplit | null>(null);
   const [stage, setStage] = useState<CollaborationStage>('qualify');
   const [threadBidId, setThreadBidId] = useState<string | null>(null);
   const [inviteContact, setInviteContact] = useState('');
@@ -112,7 +112,9 @@ export function ProjectCollaborationRoomPage() {
     setGuestResponses((guestRes.data ?? []) as GuestResponse[]);
     setInvites(invitesRes.data ?? []);
 
-    if (commRes.data) {
+    if (!commRes.data) {
+      setCommission(null);
+    } else {
       const c = commRes.data as {
         total_cents: number;
         referrer_pct: number;
@@ -249,7 +251,7 @@ export function ProjectCollaborationRoomPage() {
     );
   }
 
-  const comm = calcCommission(commission);
+  const comm = commission ? calcCommission(commission) : null;
   const threadBid = bids.find((b) => b.id === threadBidId);
 
   return (
@@ -279,12 +281,20 @@ export function ProjectCollaborationRoomPage() {
                 {project.bid_deadline && <> · Bid deadline {formatDate(project.bid_deadline)}</>}
               </p>
               <div className="flex flex-wrap gap-2 mt-3">
-                <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-[#1A6645]/30 text-[#6DD4A0]">
-                  ✓ Authority verified
-                </span>
-                <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-amber-500/25 text-amber-200">
-                  💸 {formatUsdFromCents(comm.referrer)} commission active
-                </span>
+                {project.authority_post_verified ? (
+                  <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-[#1A6645]/30 text-[#6DD4A0]">
+                    ✓ Authority verified
+                  </span>
+                ) : project.authority_type ? (
+                  <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-white/10 text-white/60">
+                    Authority declared · verification pending
+                  </span>
+                ) : null}
+                {comm && (
+                  <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-amber-500/25 text-amber-200">
+                    💸 {formatUsdFromCents(comm.referrer)} commission active
+                  </span>
+                )}
                 <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-orange-500/25 text-[#E87A3C]">
                   {bids.length} bidders in pipeline
                 </span>
@@ -598,11 +608,17 @@ export function ProjectCollaborationRoomPage() {
           </div>
 
           <p className="text-[0.65rem] font-semibold uppercase tracking-wider text-gray-400 mb-2">Commission</p>
-          <div className="bg-[#1C2B3A] rounded-lg p-3">
-            <p className="text-[0.68rem] text-white/45">Active referral commission</p>
-            <p className="text-xl font-bold text-white">{formatUsdFromCents(comm.referrer)}</p>
-            <p className="text-[0.68rem] text-white/45 mt-1">On contract signing</p>
-          </div>
+          {comm ? (
+            <div className="bg-[#1C2B3A] rounded-lg p-3">
+              <p className="text-[0.68rem] text-white/45">Active referral commission</p>
+              <p className="text-xl font-bold text-white">{formatUsdFromCents(comm.referrer)}</p>
+              <p className="text-[0.68rem] text-white/45 mt-1">On contract signing</p>
+            </div>
+          ) : (
+            <p className="text-xs text-gray-500 border border-dashed border-[#E0DBD0] rounded-lg p-3">
+              No referral commission on this brief.
+            </p>
+          )}
 
           <div className="mt-5 pt-4 border-t border-[#E0DBD0]">
             <p className="text-[0.65rem] font-semibold uppercase tracking-wider text-gray-400 mb-2">Quick invite</p>

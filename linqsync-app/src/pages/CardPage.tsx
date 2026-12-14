@@ -8,6 +8,7 @@ import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react';
 import toast from 'react-hot-toast';
 import { getShareCardLink, copyToClipboard, getRoleLabel, formatDate } from '../lib/utils';
 import { normalizePhoneForTel, PHONE_INPUT_HINT } from '../lib/international';
+import { safeHttpUrl } from '../lib/safeUrl';
 import { Avatar } from '../components/ui/Avatar';
 import { Modal } from '../components/ui/Modal';
 import { Spinner } from '../components/ui/Spinner';
@@ -75,6 +76,19 @@ export function CardPage() {
 
   const handleSave = async () => {
     if (!user || !card) return;
+
+    // Only http(s) links are stored — no javascript: or other schemes on the public card.
+    const websiteUrl = form.website_url.trim() ? safeHttpUrl(form.website_url) : null;
+    const linkedinUrl = form.linkedin_url.trim() ? safeHttpUrl(form.linkedin_url) : null;
+    if (form.website_url.trim() && !websiteUrl) {
+      toast.error('Website must be a valid http(s) link, e.g. https://yoursite.com');
+      return;
+    }
+    if (form.linkedin_url.trim() && !linkedinUrl) {
+      toast.error('LinkedIn must be a valid http(s) link, e.g. https://linkedin.com/in/you');
+      return;
+    }
+
     setSaving(true);
 
     const split = (s: string) => s.split(',').map((v) => v.trim()).filter(Boolean);
@@ -85,8 +99,8 @@ export function CardPage() {
       .update({
         headline: form.headline || null,
         phone: form.phone || null,
-        website_url: form.website_url || null,
-        linkedin_url: form.linkedin_url || null,
+        website_url: websiteUrl,
+        linkedin_url: linkedinUrl,
         specialties: split(form.specialties),
         services: split(form.services),
         project_types: split(form.project_types),
@@ -210,8 +224,8 @@ export function CardPage() {
 
               {(card?.website_url || card?.linkedin_url || card?.phone) && (
                 <div className="mt-5 flex flex-wrap gap-3 text-sm">
-                  {card.website_url && (
-                    <a href={card.website_url} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline flex items-center gap-1">
+                  {safeHttpUrl(card.website_url) && (
+                    <a href={safeHttpUrl(card.website_url)!} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline flex items-center gap-1">
                       <ExternalLink size={13} /> Website
                     </a>
                   )}

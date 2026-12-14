@@ -111,13 +111,12 @@ export function LoginPage() {
             The professional network built for the construction and real estate industry.
           </p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="text-primary-100 text-sm">
-            <span className="text-white font-semibold">2,400+</span> professionals
-          </div>
-          <div className="text-primary-100 text-sm">
-            <span className="text-white font-semibold">$12M+</span> in projects posted
-          </div>
+        <div className="flex flex-wrap items-center gap-4 text-primary-100 text-sm">
+          <span>Free to join</span>
+          <span aria-hidden>·</span>
+          <span>Share project briefs</span>
+          <span aria-hidden>·</span>
+          <span>Earn referral commissions</span>
         </div>
       </div>
 

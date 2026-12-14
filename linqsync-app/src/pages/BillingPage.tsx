@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import { Check, RefreshCw, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
+  clearTier2CheckoutPending,
   hasTier2CheckoutPending,
   refreshTierAfterCheckout,
   refreshTierAfterPayment,
@@ -23,50 +24,57 @@ export function BillingPage() {
 
   const tier2Active = isTier2(user);
 
+  // One handler for every way back from Stripe Checkout, run at most once per
+  // page load (the old pair of effects both fired on ?tier2=success and
+  // confirmed the same payment twice):
+  //  - ?tier2=canceled              → notice only
+  //  - ?tier2=success&session_id=…  → confirm that exact session
+  //  - checkout pending, no params  → wrong return URL: sync from Stripe
   useEffect(() => {
+    if (autoSyncAttempted.current) return;
+    const status = searchParams.get('tier2');
     const sessionId = searchParams.get('session_id');
-    if (searchParams.get('tier2') === 'canceled') {
-      toast('Commission activation canceled.', { id: 'tier2-canceled' });
-      const next = new URLSearchParams(searchParams);
-      next.delete('tier2');
-      setSearchParams(next, { replace: true });
-    }
-    if (searchParams.get('tier2') === 'success' && sessionId) {
-      useAuthStore.getState().setTierSyncing(true);
-      void refreshTierAfterCheckout(sessionId).then((activated) => {
-        useAuthStore.getState().setTierSyncing(false);
-        if (activated) {
-          toast.success('Commission access activated!');
-        } else {
-          toast.error(
-            'Payment received but Tier 2 is not active yet. Click "Sync my payment" below.',
-            { duration: 10000 },
-          );
-        }
-        const next = new URLSearchParams(searchParams);
-        next.delete('tier2');
-        next.delete('session_id');
-        setSearchParams(next, { replace: true });
-      });
-    }
-  }, [searchParams, setSearchParams]);
-
-  // Return URL mismatch: user paid but landed on /billing without session_id
-  useEffect(() => {
-    if (tier2Active || autoSyncAttempted.current) return;
-    if (!hasTier2CheckoutPending() && searchParams.get('tier2') !== 'success') return;
+    if (status !== 'canceled' && status !== 'success' && !hasTier2CheckoutPending()) return;
 
     autoSyncAttempted.current = true;
+    const clearReturnParams = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tier2');
+      next.delete('session_id');
+      setSearchParams(next, { replace: true });
+    };
+
+    if (status === 'canceled') {
+      clearTier2CheckoutPending();
+      toast('Commission activation canceled.', { id: 'tier2-canceled' });
+      clearReturnParams();
+      return;
+    }
+    if (tier2Active) {
+      clearTier2CheckoutPending();
+      clearReturnParams();
+      return;
+    }
+
     useAuthStore.getState().setTierSyncing(true);
-    void refreshTierAfterPayment().then(({ ok, error }) => {
+    const confirm: Promise<{ ok: boolean; error?: string }> =
+      status === 'success' && sessionId
+        ? refreshTierAfterCheckout(sessionId).then((ok) => ({
+            ok,
+            error: ok ? undefined : 'Payment received but Tier 2 is not active yet. Click "Sync my payment" below.',
+          }))
+        : refreshTierAfterPayment();
+
+    void confirm.then(({ ok, error }) => {
       useAuthStore.getState().setTierSyncing(false);
       if (ok) {
-        toast.success('Commission access activated!');
+        toast.success('Commission access activated!', { id: 'tier2-activated' });
       } else if (error && !error.includes('not deployed')) {
-        toast.error(error, { duration: 8000 });
+        toast.error(error, { id: 'tier2-error', duration: 10000 });
       }
+      clearReturnParams();
     });
-  }, [tier2Active, searchParams]);
+  }, [searchParams, setSearchParams, tier2Active]);
 
   const handleSync = async () => {
     setSyncing(true);

@@ -48,7 +48,7 @@ export async function publishProjectBrief(input: PublishInput): Promise<PublishR
       authority_type: input.authorityType,
       authority_declared_at: input.authorityDeclaredAt,
       authority_document_path: input.authorityDocumentPath,
-      authority_post_verified: !!input.authorityDocumentPath,
+      // authority_post_verified is set by LinqSync after review, never by the client.
       fee_agreement_accepted: input.feeAgreementAccepted,
       fee_agreement_accepted_at: input.feeAgreementAcceptedAt,
       fee_agreement_user_id: input.feeAgreementUserId,

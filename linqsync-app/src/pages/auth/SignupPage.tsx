@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { formatAuthError } from '../../lib/authErrors';
 import { registerUserInDatabase } from '../../lib/registerUser';
 import { resolveSignupReferrer, linkPendingInvitesForEmail } from '../../lib/referral';
+import { clearReferrerCode, readReferrerCode, storeReferrerCode } from '../../lib/referralStorage';
 import { ArrowRight, ArrowLeft, Check } from 'lucide-react';
 import { LinqLogo } from '../../components/brand/LinqLogo';
 import toast from 'react-hot-toast';
@@ -27,7 +28,16 @@ export function SignupPage() {
   const [role, setRole] = useState('');
   const [specialty, setSpecialty] = useState('');
   /** Code of the member who referred you — NOT your own share code */
-  const [referrerCode, setReferrerCode] = useState(refFromUrl);
+  const [referrerCode, setReferrerCode] = useState(
+    () => refFromUrl || (emailFromUrl ? '' : readReferrerCode() ?? ''),
+  );
+  /** Email confirmation is on: the account exists but has no session until the link is clicked. */
+  const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
+
+  // Keep ?ref= for the whole signup (profile may be created after email confirmation).
+  useEffect(() => {
+    storeReferrerCode(refFromUrl);
+  }, [refFromUrl]);
 
   const handleAccountStep = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +74,7 @@ export function SignupPage() {
 
     const codeForRegister =
       referrer.referralCodeForRegister ?? (trimmedReferrer || null);
+    storeReferrerCode(codeForRegister);
 
     setLoading(true);
 
@@ -78,6 +89,9 @@ export function SignupPage() {
             role,
             specialty: specialty || null,
             referrer_code: codeForRegister,
+            // The on_auth_user_created trigger (handle_new_user) reads this key to
+            // set referred_by when the profile is created at signup.
+            referral_code: codeForRegister,
           },
         },
       });
@@ -94,12 +108,18 @@ export function SignupPage() {
         return;
       }
 
-      if (data.session) {
-        await supabase.auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        });
+      if (!data.session) {
+        // Confirmation email sent. The auth signup trigger creates the profile
+        // (with referred_by from referrer_code); ensure-profile covers it on first login.
+        setNeedsEmailConfirm(true);
+        setStep('done');
+        return;
       }
+
+      await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+      });
 
       const registerResult = await registerUserInDatabase(data.user.id, {
         email,
@@ -116,6 +136,7 @@ export function SignupPage() {
       }
 
       await linkPendingInvitesForEmail(registerResult.userId, email);
+      clearReferrerCode();
       const msg =
         referrer.source === 'project_invite'
           ? `Welcome! Your share code is ${registerResult.referralCode} — linked to your project invite.`
@@ -128,6 +149,26 @@ export function SignupPage() {
       setLoading(false);
     }
   };
+
+  if (step === 'done' && needsEmailConfirm) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-8">
+        <div className="max-w-md w-full text-center">
+          <div className="w-16 h-16 bg-success-50 rounded-full flex items-center justify-center mx-auto mb-6">
+            <Check size={32} className="text-success-500" />
+          </div>
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">Check your email</h2>
+          <p className="text-gray-500 mb-6">
+            We sent a confirmation link to <strong>{email}</strong>. Open it to finish creating your
+            account{referrerCode.trim() ? ' — your referral is saved' : ''}.
+          </p>
+          <button type="button" onClick={() => navigate('/login')} className="btn-primary w-full">
+            Go to sign in <ArrowRight size={16} />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (step === 'done') {
     return (

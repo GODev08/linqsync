@@ -5,6 +5,10 @@ import { ensureProfileIfMissing } from '../lib/ensureProfileIfMissing';
 import { isTier2 } from '../lib/tier';
 import { devSkipTier2Gate } from '../lib/devFlags';
 import type { SubscriptionStatus } from '../types/database';
+import { clearCardOnFileLocal } from '../lib/cardOnFile';
+import { clearCardSetupPending } from '../lib/cardSetup';
+import { clearTier2CheckoutPending } from '../lib/payments';
+import { clearReferrerCode } from '../lib/referralStorage';
 
 interface AuthState {
   user: User | null;
@@ -75,6 +79,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     await supabase.auth.signOut();
+    // Per-tab billing/referral hints must not carry over to the next person on this browser.
+    clearCardOnFileLocal();
+    clearCardSetupPending();
+    clearTier2CheckoutPending();
+    clearReferrerCode();
     set({ user: null, hasSession: false, loading: false, initialized: true });
   },
 

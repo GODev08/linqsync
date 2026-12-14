@@ -9,8 +9,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 52/52 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 52 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 67/67 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 67 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -141,6 +141,14 @@ BEGIN
   -- profiles in the tests, like a signup whose trigger did not run.
   DELETE FROM public.users WHERE email IN ('sc-newbie' || d, 'sc-direct' || d);
 
+  -- Signup through a referral link: the app puts the referrer's share code in
+  -- the auth metadata and the on_auth_user_created trigger sets referred_by.
+  INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role)
+  SELECT gen_random_uuid(), 'sc-reffed' || d,
+         jsonb_build_object('full_name', 'SC reffed', 'referrer_code', u.referral_code, 'referral_code', u.referral_code),
+         'authenticated', 'authenticated'
+  FROM public.users u WHERE u.email = 'sc-referrer' || d;
+
   SELECT id INTO v_owner FROM public.users WHERE email = 'sc-owner' || d;
   SELECT id INTO v_ref   FROM public.users WHERE email = 'sc-referrer' || d;
   SELECT id INTO v_str   FROM public.users WHERE email = 'sc-stranger' || d;
@@ -264,6 +272,10 @@ BEGIN
     format($q$WITH x AS (UPDATE public.users SET referred_by = %L WHERE auth_id = auth.uid() RETURNING 1) SELECT count(*)::text FROM x$q$, u_ref), '1');
   PERFORM pg_temp.sc_blocked('F1 member changes an existing referrer', str,
     format($q$UPDATE public.users SET referred_by = %L WHERE auth_id = auth.uid()$q$, u_owner));
+  PERFORM pg_temp.sc_assert('OK signup with a referral code sets referred_by (signup trigger)',
+    format($q$SELECT EXISTS (SELECT 1 FROM public.users WHERE email = %L AND referred_by = %L)$q$,
+      'sc-reffed' || d, u_ref));
+
   -- App signup path: register_user RPC with a spoofed email in the payload.
   PERFORM pg_temp.sc_value('OK new member registers via register_user', newb,
     format($q$SELECT (public.register_user(jsonb_build_object(

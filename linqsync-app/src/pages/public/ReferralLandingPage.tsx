@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import type { User } from '../../types/database';
+import type { PublicProfile } from '../../types/database';
+import { storeReferrerCode } from '../../lib/referralStorage';
 import { ArrowRight } from 'lucide-react';
 import { LinqLogo } from '../../components/brand/LinqLogo';
 import { LinqLogoMark } from '../../components/brand/LinqLogoMark';
@@ -12,13 +13,28 @@ import { COMMISSION_RATES } from '../../lib/constants';
 export function ReferralLandingPage() {
   const [params] = useSearchParams();
   const refCode = params.get('ref') ?? '';
-  const [referrer, setReferrer] = useState<User | null>(null);
+  const [referrer, setReferrer] = useState<PublicProfile | null>(null);
 
   useEffect(() => {
     if (!refCode) return;
-    supabase.from('users').select('*').eq('referral_code', refCode).maybeSingle().then(({ data }) => {
-      if (data) setReferrer(data);
-    });
+    storeReferrerCode(refCode);
+
+    // Visitors cannot read users: resolve the code via RPC, then read the public profile.
+    const load = async () => {
+      const { data: resolved } = await supabase.rpc('resolve_signup_referrer', {
+        p_referrer_code: refCode,
+        p_signup_email: null,
+      });
+      const referrerId = (resolved as { referrer_id?: string | null } | null)?.referrer_id;
+      if (!referrerId) return;
+      const { data } = await supabase
+        .from('public_profiles')
+        .select('*')
+        .eq('id', referrerId)
+        .maybeSingle();
+      if (data) setReferrer(data as PublicProfile);
+    };
+    void load();
   }, [refCode]);
 
   return (
@@ -51,7 +67,7 @@ export function ReferralLandingPage() {
         </p>
 
         <Link
-          to={refCode ? `/signup?ref=${refCode}` : '/signup'}
+          to={refCode ? `/signup?ref=${encodeURIComponent(refCode)}` : '/signup'}
           className="btn-primary btn-lg text-base px-8"
         >
           Create your free account <ArrowRight size={18} />
@@ -92,7 +108,7 @@ export function ReferralLandingPage() {
 
         <div className="mt-12">
           <Link
-            to={refCode ? `/signup?ref=${refCode}` : '/signup'}
+            to={refCode ? `/signup?ref=${encodeURIComponent(refCode)}` : '/signup'}
             className="btn-primary btn-lg text-base px-10"
           >
             Join now — free to start

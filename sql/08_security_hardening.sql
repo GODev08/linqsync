@@ -310,7 +310,8 @@ SELECT
   u.avatar_url,
   u.linqsync_handle,
   u.years_experience,
-  u.is_verified
+  u.is_verified,
+  u.licenses          -- shown on the public professional card
 FROM public.users u
 WHERE u.is_active = true;
 

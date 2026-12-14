@@ -48,6 +48,11 @@ export function DashboardPage() {
   const [briefs, setBriefs] = useState<DashboardBrief[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Set when a query fails — the page then shows an error, never sample numbers. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** True only for members who have never posted a project (any status). */
+  const [isNewMember, setIsNewMember] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -73,16 +78,43 @@ export function DashboardPage() {
         supabase.from('bids').select('id, project_id'),
       ]);
 
+      const firstError = projRes.error ?? earningsRes.error ?? bidsRes.error;
+      if (firstError) {
+        setLoadError(firstError.message);
+        setLoading(false);
+        return;
+      }
+
       const projects = (projRes.data ?? []) as ProjectRow[];
       const projectIds = projects.map((p) => p.id);
 
+      let newMember = false;
+      if (projects.length === 0) {
+        const { count, error: countError } = await supabase
+          .from('projects')
+          .select('id', { count: 'exact', head: true })
+          .eq('owner_id', user.id);
+        if (countError) {
+          setLoadError(countError.message);
+          setLoading(false);
+          return;
+        }
+        newMember = (count ?? 0) === 0;
+      }
+      setIsNewMember(newMember);
+
       let commissionsByProject: Record<string, CommissionSplit> = {};
       if (projectIds.length > 0) {
-        const { data: commRows } = await supabase
+        const { data: commRows, error: commError } = await supabase
           .from('post_commissions')
           .select('project_id, total_cents, referrer_pct, upline_pct, platform_pct')
           .in('project_id', projectIds)
           .eq('is_active', true);
+        if (commError) {
+          setLoadError(commError.message);
+          setLoading(false);
+          return;
+        }
 
         commissionsByProject = Object.fromEntries(
           ((commRows ?? []) as CommissionRow[]).map((c) => [
@@ -200,9 +232,10 @@ export function DashboardPage() {
     };
 
     load();
-  }, [user]);
+  }, [user, reloadKey]);
 
-  const useDemo = !loading && briefs.length === 0;
+  // Sample briefs/stats only for brand-new members — never as a stand-in for errors.
+  const useDemo = !loading && !loadError && isNewMember;
   const displayBriefs = useDemo ? DEMO_DASHBOARD_BRIEFS : briefs;
   const displayStats = useDemo ? DEMO_DASHBOARD_STATS : stats;
 
@@ -246,6 +279,29 @@ export function DashboardPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="animate-fade-in pb-8">
+        <h1 className="text-xl sm:text-2xl md:text-[1.75rem] font-bold text-gray-900 tracking-tight mb-6">Dashboard</h1>
+        <div className="card card-body text-center py-10">
+          <p className="font-semibold text-gray-900">We couldn't load your dashboard.</p>
+          <p className="text-sm text-gray-500 mt-1">{loadError}</p>
+          <button
+            type="button"
+            className="btn-primary mt-5"
+            onClick={() => {
+              setLoadError(null);
+              setLoading(true);
+              setReloadKey((k) => k + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="animate-fade-in pb-8">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6 md:mb-8">
@@ -258,7 +314,7 @@ export function DashboardPage() {
         </Link>
       </header>
 
-      <DashboardStats stats={statItems} />
+      <DashboardStats stats={statItems} sample={useDemo} />
 
       <DashboardBriefsSection briefs={displayBriefs} showDemoHint={useDemo} />
 

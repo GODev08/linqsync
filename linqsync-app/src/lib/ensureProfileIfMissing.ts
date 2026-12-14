@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { clearReferrerCode, readReferrerCode } from './referralStorage';
 
 /** Create public.users row from auth session if missing (service role via ensure-profile). */
 export async function ensureProfileIfMissing(): Promise<{ ok: boolean; error?: string }> {
@@ -14,16 +15,21 @@ export async function ensureProfileIfMissing(): Promise<{ ok: boolean; error?: s
     .maybeSingle();
 
   if (existing?.id) {
+    clearReferrerCode();
     return { ok: true };
   }
 
   const meta = session.user.user_metadata as Record<string, string | undefined> | undefined;
+  // Referral attribution: the code saved at signup (account metadata survives
+  // email confirmation on another device), else the ?ref= kept in this tab.
+  const referrerCode = meta?.referrer_code?.trim() || meta?.referral_code?.trim() || readReferrerCode();
   const { data, error } = await supabase.functions.invoke('ensure-profile', {
     body: {
       email: session.user.email,
       full_name: meta?.full_name,
       role: meta?.role,
       specialty: meta?.specialty ?? null,
+      referrer_code: referrerCode ?? null,
     },
   });
 
@@ -42,6 +48,7 @@ export async function ensureProfileIfMissing(): Promise<{ ok: boolean; error?: s
     return { ok: false, error: payload.error };
   }
   if (payload?.userId) {
+    clearReferrerCode();
     return { ok: true };
   }
 

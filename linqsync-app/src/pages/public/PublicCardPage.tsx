@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import type { ProfessionalCard, User } from '../../types/database';
+import type { ProfessionalCard, PublicProfile } from '../../types/database';
+import { safeHttpUrl } from '../../lib/safeUrl';
 import { Avatar } from '../../components/ui/Avatar';
 import { Spinner } from '../../components/ui/Spinner';
 import { getRoleLabel } from '../../lib/utils';
@@ -13,7 +14,7 @@ import { LinqLogoMark } from '../../components/brand/LinqLogoMark';
 export function PublicCardPage() {
   const { token } = useParams<{ token: string }>();
   const [card, setCard] = useState<ProfessionalCard | null>(null);
-  const [owner, setOwner] = useState<User | null>(null);
+  const [owner, setOwner] = useState<PublicProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -23,7 +24,7 @@ export function PublicCardPage() {
     const load = async () => {
       const { data: cardData } = await supabase
         .from('professional_cards')
-        .select('*, user:user_id(*)')
+        .select('*')
         .eq('share_token', token)
         .maybeSingle();
 
@@ -33,8 +34,15 @@ export function PublicCardPage() {
         return;
       }
 
+      // Visitors may not read the users table; public_profiles exposes safe columns only.
+      const { data: profile } = await supabase
+        .from('public_profiles')
+        .select('*')
+        .eq('id', cardData.user_id)
+        .maybeSingle();
+
       setCard(cardData);
-      setOwner((cardData as never as { user: User }).user);
+      setOwner((profile ?? null) as PublicProfile | null);
 
       // Increment view count
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,6 +54,9 @@ export function PublicCardPage() {
   }, [token]);
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><Spinner /></div>;
+
+  const websiteHref = safeHttpUrl(card?.website_url);
+  const linkedinHref = safeHttpUrl(card?.linkedin_url);
 
   if (notFound || !card || !owner) {
     return (
@@ -161,14 +172,14 @@ export function PublicCardPage() {
 
             {/* Contact links */}
             <div className="mt-5 flex flex-wrap gap-3 pt-4 border-t border-gray-100">
-              {card.website_url && (
-                <a href={card.website_url} target="_blank" rel="noopener noreferrer"
+              {websiteHref && (
+                <a href={websiteHref} target="_blank" rel="noopener noreferrer"
                   className="flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700">
                   <Globe size={14} /> Website
                 </a>
               )}
-              {card.linkedin_url && (
-                <a href={card.linkedin_url} target="_blank" rel="noopener noreferrer"
+              {linkedinHref && (
+                <a href={linkedinHref} target="_blank" rel="noopener noreferrer"
                   className="flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700">
                   <LinkedinIcon size={14} /> LinkedIn
                 </a>
@@ -188,7 +199,7 @@ export function PublicCardPage() {
         {/* Join CTA */}
         <div className="mt-6 card card-body text-center">
           <p className="text-gray-600 mb-3">
-            Connect with <strong>{owner.full_name}</strong> and thousands of construction & real estate professionals.
+            Connect with <strong>{owner.full_name}</strong> and other construction & real estate professionals on LinqSync.
           </p>
           <Link to="/signup" className="btn-primary">
             Join LinqSync — free to join

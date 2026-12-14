@@ -73,7 +73,7 @@ serve(async (req: Request) => {
       id, title, project_type, location, budget_estimate,
       description, roles_needed, status, bid_deadline,
       share_enabled, response_form_enabled, brief_view_count,
-      owner_id,
+      owner_id, attachments,
       users!inner (
         full_name, role, specialty, firm_name, avatar_url, linqsync_handle
       )
@@ -109,7 +109,16 @@ serve(async (req: Request) => {
       if (error) console.error('[handle-brief-view] log error:', error);
     });
 
-  const owner = (project as { users?: Record<string, unknown> }).users;
+  // Active referral commission shown to guests (amount + split only).
+  const { data: commission } = await supabase
+    .from('post_commissions')
+    .select('total_cents, referrer_pct, upline_pct, platform_pct')
+    .eq('project_id', project.id)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  const ownerRel = (project as unknown as { users?: Record<string, unknown> | Record<string, unknown>[] }).users;
+  const owner = Array.isArray(ownerRel) ? ownerRel[0] : ownerRel;
 
   return json({
     project: {
@@ -123,9 +132,11 @@ serve(async (req: Request) => {
       status: project.status,
       bid_deadline: project.bid_deadline,
       response_form_enabled: project.response_form_enabled,
+      attachments: project.attachments ?? [],
       view_count: (project.brief_view_count ?? 0) + 1,
     },
     chunks: chunks ?? [],
+    commission: commission ?? null,
     owner: {
       name: owner?.full_name,
       role: owner?.role,

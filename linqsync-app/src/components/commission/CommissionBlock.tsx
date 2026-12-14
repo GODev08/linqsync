@@ -1,7 +1,8 @@
-import { formatUsdFromCents, calcCommission, type CommissionSplit, DEFAULT_COMMISSION } from '../../lib/commission';
+import { formatUsdFromCents, calcCommission, type CommissionSplit } from '../../lib/commission';
 
 type Props = {
-  split?: CommissionSplit;
+  /** The brief's real commission. Callers render nothing when a brief has none. */
+  split: CommissionSplit;
   subtitle?: string;
   guest?: boolean;
   /** Inset rounded banner inside a white card (dashboard brief cards) */
@@ -9,7 +10,7 @@ type Props = {
 };
 
 export function CommissionBlock({
-  split = DEFAULT_COMMISSION,
+  split,
   subtitle = 'Paid to whoever brings the winning GC · On contract signing',
   guest = false,
   inset = false,

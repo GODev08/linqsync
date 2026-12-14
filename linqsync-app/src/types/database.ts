@@ -55,6 +55,23 @@ export interface User {
   updated_at: string;
 }
 
+/** Row of the public_profiles view — the only member data anonymous pages can read. */
+export type PublicProfile = Pick<
+  User,
+  | 'id'
+  | 'full_name'
+  | 'role'
+  | 'specialty'
+  | 'firm_name'
+  | 'location'
+  | 'bio'
+  | 'avatar_url'
+  | 'linqsync_handle'
+  | 'years_experience'
+  | 'is_verified'
+  | 'licenses'
+>;
+
 export interface Subscription {
   id: string;
   user_id: string;

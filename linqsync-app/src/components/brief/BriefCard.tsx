@@ -5,23 +5,19 @@ import { commissionSubtitleForBrief } from '../../lib/dashboardDemo';
 import { formatDate, getRoleLabel } from '../../lib/utils';
 import { formatBudgetEstimate } from '../../lib/formatBudget';
 import { CommissionBlock } from '../commission/CommissionBlock';
-import { DEFAULT_COMMISSION, type CommissionSplit } from '../../lib/commission';
 
 type Props = {
   project: DashboardBrief;
 };
 
 function roleTags(project: DashboardBrief): string[] {
-  if (project.roles_needed?.length) {
-    return project.roles_needed.map((r) => {
-      if (r === 'general_contractor') return 'GC needed';
-      if (r === 'architect') return 'Architect needed';
-      if (r === 'structural_engineer') return 'Structural Engineer';
-      if (r === 'surveyor') return 'Surveyor';
-      return getRoleLabel(r);
-    });
-  }
-  return ['GC needed', 'Architect needed'];
+  return (project.roles_needed ?? []).map((r) => {
+    if (r === 'general_contractor') return 'GC needed';
+    if (r === 'architect') return 'Architect needed';
+    if (r === 'structural_engineer') return 'Structural Engineer';
+    if (r === 'surveyor') return 'Surveyor';
+    return getRoleLabel(r);
+  });
 }
 
 function commissionSubtitle(project: DashboardBrief): string {
@@ -31,7 +27,8 @@ function commissionSubtitle(project: DashboardBrief): string {
 export function BriefCard({ project }: Props) {
   const navigate = useNavigate();
   const tags = roleTags(project);
-  const commission: CommissionSplit = project.commission ?? DEFAULT_COMMISSION;
+  // Only a commission that actually exists on the brief is shown.
+  const commission = project.commission;
   const roomUrl = `/projects/${project.id}`;
 
   const openCollaborationRoom = () => {
@@ -88,6 +85,11 @@ export function BriefCard({ project }: Props) {
           )}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
+          {project.isDemo && (
+            <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-800">
+              Sample
+            </span>
+          )}
           <span className="inline-flex items-center rounded-md bg-[#e8f5ec] px-2.5 py-1 text-xs font-medium text-[#1a6b3c]">
             Accepting responses
           </span>
@@ -107,14 +109,16 @@ export function BriefCard({ project }: Props) {
         </div>
       </div>
 
-      {/* Section 2 — inset commission banner */}
-      <div className="px-6 pb-5">
-        <CommissionBlock
-          inset
-          split={commission}
-          subtitle={commissionSubtitle(project)}
-        />
-      </div>
+      {/* Section 2 — inset commission banner (only when the brief has one) */}
+      {commission && (
+        <div className="px-6 pb-5">
+          <CommissionBlock
+            inset
+            split={commission}
+            subtitle={commissionSubtitle(project)}
+          />
+        </div>
+      )}
 
       {/* Section 3 — actions */}
       <div className="border-t border-gray-200">

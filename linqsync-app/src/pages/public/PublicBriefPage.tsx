@@ -13,12 +13,9 @@ import {
   guestCommissionSubtitle,
   type DemoBriefMeta,
 } from '../../lib/dashboardDemo';
-import {
-  calcCommission,
-  DEFAULT_COMMISSION,
-  type CommissionSplit,
-} from '../../lib/commission';
+import { calcCommission, type CommissionSplit } from '../../lib/commission';
 import { submitGuestBriefResponse } from '../../lib/guestBrief';
+import { readFunctionInvokeBody } from '../../lib/edgeFunctionInvoke';
 import {
   BriefAttachmentsList,
   documentsChunkAttachmentPaths,
@@ -34,25 +31,36 @@ type Chunk = {
 
 type Owner = { full_name: string; role: string };
 
+/** Fields of a brief that guests may see (returned by the handle-brief-view edge function). */
+type BriefProject = Pick<
+  Project,
+  'title' | 'project_type' | 'location' | 'budget_estimate' | 'bid_deadline' | 'roles_needed' | 'description' | 'attachments'
+>;
+
+type BriefViewResponse = {
+  project?: BriefProject;
+  chunks?: Chunk[];
+  owner?: { name?: string | null; role?: string | null };
+  commission?: { total_cents: number; referrer_pct: number; upline_pct: number; platform_pct: number } | null;
+  error?: string;
+};
+
 function roleTags(project: Pick<Project, 'roles_needed'>): string[] {
-  if (project.roles_needed?.length) {
-    return project.roles_needed.map((r) => {
-      if (r === 'general_contractor') return 'GC needed';
-      if (r === 'architect') return 'Architect needed';
-      if (r === 'structural_engineer') return 'Structural Engineer';
-      if (r === 'surveyor') return 'Surveyor';
-      return getRoleLabel(r);
-    });
-  }
-  return ['GC needed', 'Architect needed'];
+  return (project.roles_needed ?? []).map((r) => {
+    if (r === 'general_contractor') return 'GC needed';
+    if (r === 'architect') return 'Architect needed';
+    if (r === 'structural_engineer') return 'Structural Engineer';
+    if (r === 'surveyor') return 'Surveyor';
+    return getRoleLabel(r);
+  });
 }
 
 export function PublicBriefPage() {
   const { token } = useParams<{ token: string }>();
-  const [project, setProject] = useState<Project | DemoBriefMeta | null>(null);
+  const [project, setProject] = useState<BriefProject | DemoBriefMeta | null>(null);
   const [owner, setOwner] = useState<Owner | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
-  const [commission, setCommission] = useState<CommissionSplit>(DEFAULT_COMMISSION);
+  const [commission, setCommission] = useState<CommissionSplit | null>(null);
   const [isDemo, setIsDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -79,57 +87,38 @@ export function PublicBriefPage() {
           chunk_type: c.chunk_type,
         })),
       );
-      setCommission(demo.commission ?? DEFAULT_COMMISSION);
+      setCommission(demo.commission ?? null);
       setIsDemo(true);
       setLoading(false);
       return;
     }
 
+    // Guests have no access to projects/chunks/commissions/users through RLS.
+    // handle-brief-view checks the share token server-side, returns only the
+    // guest-visible fields and logs the view for the owner's analytics.
     const load = async () => {
-      const { data: proj } = await supabase
-        .from('projects')
-        .select('*')
-        .eq('share_token', token)
-        .maybeSingle();
+      const { data, error } = await supabase.functions.invoke('handle-brief-view', {
+        body: { token, source: 'brief' },
+      });
+      const { body } = await readFunctionInvokeBody<BriefViewResponse>(data, error, 'handle-brief-view');
 
-      const p = (proj ?? null) as Project | null;
-      setProject(p);
-
-      if (p) {
-        const [{ data: ownerData }, { data: chunkData }, { data: commRow }] = await Promise.all([
-          supabase.from('users').select('full_name, role').eq('id', p.owner_id).maybeSingle(),
-          supabase
-            .from('project_chunks')
-            .select('id, title, body, chunk_type, attachments')
-            .eq('project_id', p.id)
-            .eq('visible_to_guests', true)
-            .eq('status', 'complete')
-            .order('sort_order', { ascending: true }),
-          supabase
-            .from('post_commissions')
-            .select('total_cents, referrer_pct, upline_pct, platform_pct')
-            .eq('project_id', p.id)
-            .eq('is_active', true)
-            .maybeSingle(),
-        ]);
-
-        setOwner((ownerData ?? null) as Owner | null);
-        setChunks((chunkData ?? []) as Chunk[]);
-
-        if (commRow) {
-          const row = commRow as {
-            total_cents: number;
-            referrer_pct: number;
-            upline_pct: number;
-            platform_pct: number;
-          };
-          setCommission({
-            totalCents: row.total_cents,
-            referrerPct: Number(row.referrer_pct),
-            uplinePct: Number(row.upline_pct),
-            platformPct: Number(row.platform_pct),
-          });
-        }
+      if (body?.project) {
+        setProject(body.project);
+        setChunks(body.chunks ?? []);
+        setOwner(body.owner?.name ? { full_name: body.owner.name, role: body.owner.role ?? '' } : null);
+        const c = body.commission;
+        setCommission(
+          c
+            ? {
+                totalCents: c.total_cents,
+                referrerPct: Number(c.referrer_pct),
+                uplinePct: Number(c.upline_pct),
+                platformPct: Number(c.platform_pct),
+              }
+            : null,
+        );
+      } else {
+        setProject(null);
       }
 
       setLoading(false);
@@ -181,7 +170,7 @@ export function PublicBriefPage() {
   const sharePath = token ? `/p/${token}` : undefined;
 
   const commissionSubtitle = useMemo(() => {
-    if (!project) return undefined;
+    if (!project || !commission) return undefined;
     const c = calcCommission(commission);
     return guestCommissionSubtitle(project, c.referrer);
   }, [project, commission]);
@@ -206,34 +195,28 @@ export function PublicBriefPage() {
 
   const tags = roleTags(project);
 
-  const displayChunks: Chunk[] = chunks.length
-    ? chunks
-    : [
-        {
-          id: 'overview',
-          title: '📋 Project overview',
-          chunk_type: 'overview',
-          body:
-            project.description
-            ?? 'Project overview shared with qualified respondents.',
-        },
-        {
-          id: 'budget',
-          title: '💰 Budget & financing',
-          chunk_type: 'budget',
-          body: project.budget_estimate
-            ? `Total budget ${formatCurrency(project.budget_estimate)}. Details available upon request.`
-            : 'Budget details shared with qualified respondents.',
-        },
-        {
-          id: 'timeline',
-          title: '📅 Timeline',
-          chunk_type: 'timeline',
-          body: project.bid_deadline
-            ? `Bids due ${formatDate(project.bid_deadline)}.`
-            : 'Timeline shared with qualified respondents.',
-        },
-      ];
+  // No published sections: show only what the owner actually entered.
+  const fallbackChunks: Chunk[] = [];
+  if (project.description) {
+    fallbackChunks.push({ id: 'overview', title: '📋 Project overview', chunk_type: 'overview', body: project.description });
+  }
+  if (project.budget_estimate) {
+    fallbackChunks.push({
+      id: 'budget',
+      title: '💰 Budget & financing',
+      chunk_type: 'budget',
+      body: `Total budget ${formatCurrency(project.budget_estimate)}.`,
+    });
+  }
+  if (project.bid_deadline) {
+    fallbackChunks.push({
+      id: 'timeline',
+      title: '📅 Timeline',
+      chunk_type: 'timeline',
+      body: `Bids due ${formatDate(project.bid_deadline)}.`,
+    });
+  }
+  const displayChunks: Chunk[] = chunks.length ? chunks : fallbackChunks;
 
   return (
     <div className="min-h-screen bg-linq-cream">
@@ -241,8 +224,8 @@ export function PublicBriefPage() {
 
       <main className="max-w-3xl mx-auto px-6 py-10 space-y-5">
         {isDemo && (
-          <p className="text-xs text-gray-500 text-center">
-            Demo brief — commission and project details match the dashboard card.
+          <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-center">
+            Sample data — this is an example brief, not a real project. Responses are not sent.
           </p>
         )}
 
@@ -275,14 +258,16 @@ export function PublicBriefPage() {
               ))}
             </div>
           </div>
-          <div className="px-6 pb-6">
-            <CommissionBlock
-              guest
-              inset
-              split={commission}
-              subtitle={commissionSubtitle}
-            />
-          </div>
+          {commission && (
+            <div className="px-6 pb-6">
+              <CommissionBlock
+                guest
+                inset
+                split={commission}
+                subtitle={commissionSubtitle}
+              />
+            </div>
+          )}
         </div>
 
         {displayChunks.map((chunk) => {

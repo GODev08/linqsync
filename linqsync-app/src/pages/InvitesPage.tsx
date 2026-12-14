@@ -51,7 +51,13 @@ export function InvitesPage() {
     const rows = (invitesRes.data ?? []) as InviteRow[];
     const projs = (projectsRes.data ?? []) as Pick<Project, 'id' | 'title'>[];
 
-    setInvites(rows.length > 0 ? rows : DEMO_INVITES);
+    if (invitesRes.error) {
+      // Never show sample invites in place of a failed query.
+      toast.error(`Could not load invites: ${invitesRes.error.message}`);
+      setInvites([]);
+    } else {
+      setInvites(rows.length > 0 ? rows : DEMO_INVITES);
+    }
     setProjects(projs);
     setLoading(false);
   }, [user]);
