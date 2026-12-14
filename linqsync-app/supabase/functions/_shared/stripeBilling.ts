@@ -474,10 +474,23 @@ export async function syncFromCheckoutSession(
   hasPaymentMethod: boolean;
   stripeCustomerId?: string;
   error?: string;
+  forbidden?: boolean;
 }> {
   const session = await stripe.checkout.sessions.retrieve(checkoutSessionId, {
     expand: ['subscription', 'setup_intent'],
   });
+
+  // Only sessions our server created for this user (create-setup-session sets
+  // this metadata). Without the check, a leaked session id would attach
+  // someone else's Stripe customer and card to the caller's account.
+  if (session.metadata?.supabase_user_id !== userId) {
+    return {
+      handled: true,
+      hasPaymentMethod: false,
+      forbidden: true,
+      error: 'Checkout session does not belong to this account',
+    };
+  }
 
   const customerId =
     typeof session.customer === 'string' ? session.customer : session.customer?.id ?? '';

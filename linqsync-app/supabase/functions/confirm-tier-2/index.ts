@@ -3,6 +3,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import Stripe from 'https://esm.sh/stripe@14?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { activateTier2Member } from '../_shared/tier2Activation.ts';
+import { isActivatableCheckout } from '../_shared/tier2Stripe.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -28,7 +29,7 @@ serve(async (req: Request) => {
       return json({ error: 'Not authenticated' }, 401);
     }
 
-    const { sessionId } = (await req.json()) as { sessionId?: string };
+    const { sessionId } = (await req.json().catch(() => ({}))) as { sessionId?: string };
     if (!sessionId?.trim()) {
       return json({ error: 'sessionId is required' }, 400);
     }
@@ -54,60 +55,36 @@ serve(async (req: Request) => {
 
     if (
       profile.membership_tier === 'tier_2'
-      && (!profile.tier_2_expires_at || new Date(profile.tier_2_expires_at) > new Date())
+      && profile.tier_2_expires_at
+      && new Date(profile.tier_2_expires_at) > new Date()
     ) {
       return json({ activated: true, alreadyActive: true });
     }
 
     const session = await stripe.checkout.sessions.retrieve(sessionId.trim());
-    const checkoutUserId = session.metadata?.supabase_user_id;
-    if (checkoutUserId && checkoutUserId !== profile.id) {
+
+    if (session.metadata?.supabase_user_id && session.metadata.supabase_user_id !== profile.id) {
       return json({ error: 'Checkout session does not belong to this account' }, 403);
     }
-
-    const paid =
-      session.payment_status === 'paid'
-      || session.status === 'complete';
-
-    if (!paid) {
-      return json(
-        { error: 'Payment not completed yet', paymentStatus: session.payment_status },
-        402,
-      );
+    if (session.payment_status !== 'paid') {
+      return json({ error: 'Payment not completed yet', paymentStatus: session.payment_status }, 402);
+    }
+    if (!isActivatableCheckout(session, profile.id)) {
+      return json({ error: 'Not a Tier 2 commission-access checkout session' }, 400);
     }
 
-    const tier2Product = session.metadata?.product === 'tier_2_annual';
-    const tier2Amount =
-      session.mode === 'payment'
-      && (session.amount_total ?? 0) >= Number(Deno.env.get('TIER_2_PRICE_CENTS') ?? '25000');
-    const legacySubscription = session.mode === 'subscription';
+    const result = await activateTier2Member(admin, stripe, profile.id, session);
 
-    if (!tier2Product && !tier2Amount && !legacySubscription && checkoutUserId !== profile.id) {
-      return json({ error: 'Not a recognized Tier 2 or membership checkout session' }, 400);
+    if (result.ok) {
+      return json({ activated: true, alreadyApplied: !result.applied, expiresAt: result.expiresAt });
     }
-
-    const paymentIntentId =
-      typeof session.payment_intent === 'string'
-        ? session.payment_intent
-        : session.payment_intent?.id ?? null;
-
-    const result = await activateTier2Member(admin, {
-      userId: profile.id,
-      sessionId: session.id,
-      paymentIntentId,
-    });
-
-    if (!result.ok) {
-      return json(
-        {
-          error: result.error ?? 'Could not activate Tier 2',
-          hint: 'Run sql/two_tier_free_model.sql in Supabase if membership_tier is missing.',
-        },
-        500,
-      );
+    if (result.code === 'expired') {
+      return json({ error: result.error, expired: true, expiresAt: result.expiresAt }, 410);
     }
-
-    return json({ activated: true });
+    if (result.code === 'other_user') {
+      return json({ error: result.error }, 403);
+    }
+    return json({ error: result.error }, result.code === 'not_tier2_checkout' ? 400 : 500);
   } catch (err) {
     console.error('[confirm-tier-2]', err);
     return json({ error: (err as Error).message }, 500);

@@ -3,6 +3,8 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import Stripe from 'https://esm.sh/stripe@14?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { ensureStripeCustomer, createCheckoutSessionWithCustomerRetry } from '../_shared/stripeBilling.ts';
+import { resolveAppOrigin, safeReturnPath } from '../_shared/appOrigin.ts';
+import { TIER_2_PRODUCT } from '../_shared/tier2Stripe.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -30,25 +32,16 @@ serve(async (req: Request) => {
       return json({ error: 'Not authenticated' }, 401);
     }
 
-    const payload = (await req.json()) as {
+    // email in the body is ignored: the Stripe customer always uses the
+    // signed-in account's email. userId is optional and must be the caller.
+    const payload = (await req.json().catch(() => ({}))) as {
       userId?: string;
-      email?: string;
       returnOrigin?: string;
       returnPath?: string;
     };
-    const userId = payload.userId;
-    const email = payload.email;
-    if (!userId || !email) {
-      return json({ error: 'userId and email are required' }, 400);
-    }
 
-    const clientOrigin = payload.returnOrigin?.trim();
-    const appUrl = (clientOrigin || Deno.env.get('APP_URL') || 'http://localhost:5173').replace(
-      /\/$/,
-      '',
-    );
-    const returnPath = (payload.returnPath?.trim() || '/billing').replace(/\/$/, '');
-    const returnBase = returnPath.startsWith('/') ? returnPath : `/${returnPath}`;
+    const appUrl = resolveAppOrigin(payload.returnOrigin);
+    const returnBase = safeReturnPath(payload.returnPath, '/billing');
 
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
@@ -57,18 +50,25 @@ serve(async (req: Request) => {
     if (authError || !authData.user) {
       return json({ error: 'Not authenticated' }, 401);
     }
+    const email = authData.user.email?.trim();
+    if (!email) {
+      return json({ error: 'Your account has no email address' }, 400);
+    }
 
     const admin = createClient(supabaseUrl, serviceKey);
     const { data: profile } = await admin
       .from('users')
-      .select('id, email, membership_tier, tier_2_expires_at')
-      .eq('id', userId)
+      .select('id, membership_tier, tier_2_expires_at')
       .eq('auth_id', authData.user.id)
       .maybeSingle();
 
     if (!profile) {
       return json({ error: 'User profile not found' }, 404);
     }
+    if (payload.userId && payload.userId !== profile.id) {
+      return json({ error: 'You can only start checkout for your own account' }, 403);
+    }
+    const userId = profile.id as string;
 
     if (
       profile.membership_tier === 'tier_2'
@@ -118,7 +118,7 @@ serve(async (req: Request) => {
           cancel_url: `${appUrl}${returnBase}?tier2=canceled`,
           metadata: {
             supabase_user_id: userId,
-            product: 'tier_2_annual',
+            product: TIER_2_PRODUCT,
           },
         }),
     );

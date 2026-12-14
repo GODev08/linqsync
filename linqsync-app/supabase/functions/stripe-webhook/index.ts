@@ -4,8 +4,11 @@ import Stripe from 'https://esm.sh/stripe@14?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { activateTier2Member } from '../_shared/tier2Activation.ts';
+import { isActivatableCheckout, TIER_2_PRODUCT } from '../_shared/tier2Stripe.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, { apiVersion: '2023-10-16' });
+// Deno has no Node crypto: signature checks must use Web Crypto (async).
+const cryptoProvider = Stripe.createSubtleCryptoProvider();
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -24,7 +27,13 @@ async function handleStripeWebhook(req: Request): Promise<Response> {
   let event: Stripe.Event;
   const body = await req.text();
   try {
-    event = stripe.webhooks.constructEvent(body, signature, Deno.env.get('STRIPE_WEBHOOK_SECRET')!);
+    event = await stripe.webhooks.constructEventAsync(
+      body,
+      signature,
+      Deno.env.get('STRIPE_WEBHOOK_SECRET')!,
+      undefined,
+      cryptoProvider,
+    );
   } catch (err) {
     console.error('Webhook signature verification failed:', err);
     return new Response('Invalid signature', { status: 400 });
@@ -34,14 +43,10 @@ async function handleStripeWebhook(req: Request): Promise<Response> {
 
   try {
     switch (event.type) {
-      case 'checkout.session.completed': {
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
         const session = event.data.object as Stripe.Checkout.Session;
-        const tier2Product = session.metadata?.product === 'tier_2_annual';
-        const tier2Amount =
-          session.mode === 'payment'
-          && (session.amount_total ?? 0) >= Number(Deno.env.get('TIER_2_PRICE_CENTS') ?? '25000');
-        const legacySubscription = session.mode === 'subscription';
-        if (tier2Product || tier2Amount || legacySubscription) {
+        if (session.metadata?.product === TIER_2_PRODUCT) {
           await activateTier2FromCheckout(session);
         }
         break;
@@ -99,22 +104,21 @@ async function handleStripeWebhook(req: Request): Promise<Response> {
 async function activateTier2FromCheckout(session: Stripe.Checkout.Session) {
   const userId = session.metadata?.supabase_user_id;
   if (!userId) {
-    console.error('[Tier2] Missing supabase_user_id on checkout session');
+    console.error('[Tier2] Missing supabase_user_id on checkout session', session.id);
+    return;
+  }
+  if (!isActivatableCheckout(session, userId)) {
+    // e.g. async payment still processing — a later event will retry.
+    console.log(`[Tier2] Session ${session.id} not activatable yet (payment_status=${session.payment_status})`);
     return;
   }
 
-  const paymentIntentId =
-    typeof session.payment_intent === 'string'
-      ? session.payment_intent
-      : session.payment_intent?.id ?? null;
-
-  const result = await activateTier2Member(supabase, {
-    userId,
-    sessionId: session.id,
-    paymentIntentId,
-  });
-
+  const result = await activateTier2Member(supabase, stripe, userId, session);
+  if (!result.ok && result.code === 'db_error') {
+    // Let Stripe retry the webhook on transient database errors only.
+    throw new Error(result.error);
+  }
   if (!result.ok) {
-    throw new Error(result.error ?? 'Tier 2 activation failed');
+    console.warn(`[Tier2] Session ${session.id} not applied: ${result.code} — ${result.error}`);
   }
 }

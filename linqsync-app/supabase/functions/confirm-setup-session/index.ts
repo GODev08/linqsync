@@ -63,6 +63,10 @@ serve(async (req: Request) => {
       return json({ error: 'Not a card setup checkout session' }, 400);
     }
 
+    if (result.forbidden) {
+      return json({ error: result.error, hasPaymentMethod: false }, 403);
+    }
+
     if (result.error && !result.hasPaymentMethod) {
       return json({ error: result.error, hasPaymentMethod: false }, 500);
     }

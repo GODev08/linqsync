@@ -7,6 +7,7 @@ import {
   loadUserBillingRow,
   syncCardOnFileFromStripe,
 } from '../_shared/stripeBilling.ts';
+import { resolveAppOrigin } from '../_shared/appOrigin.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -32,23 +33,15 @@ serve(async (req: Request) => {
       return json({ error: 'Not authenticated' }, 401);
     }
 
-    const payload = (await req.json()) as {
+    // email in the body is ignored: the Stripe customer always uses the
+    // signed-in account's email. userId is optional and must be the caller.
+    const payload = (await req.json().catch(() => ({}))) as {
       userId?: string;
-      email?: string;
       returnOrigin?: string;
       syncOnly?: boolean;
     };
-    const userId = payload.userId?.trim();
-    const email = payload.email?.trim();
-    if (!userId || !email) {
-      return json({ error: 'userId and email are required' }, 400);
-    }
 
-    const clientOrigin = payload.returnOrigin?.trim();
-    const appUrl = (clientOrigin || Deno.env.get('APP_URL') || 'http://localhost:5173').replace(
-      /\/$/,
-      '',
-    );
+    const appUrl = resolveAppOrigin(payload.returnOrigin);
 
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
@@ -57,18 +50,25 @@ serve(async (req: Request) => {
     if (authError || !authData.user) {
       return json({ error: 'Not authenticated' }, 401);
     }
+    const email = authData.user.email?.trim();
+    if (!email) {
+      return json({ error: 'Your account has no email address' }, 400);
+    }
 
     const admin = createClient(supabaseUrl, serviceKey);
     const { data: profile } = await admin
       .from('users')
-      .select('id, email')
-      .eq('id', userId)
+      .select('id')
       .eq('auth_id', authData.user.id)
       .maybeSingle();
 
     if (!profile) {
       return json({ error: 'User profile not found' }, 404);
     }
+    if (payload.userId?.trim() && payload.userId.trim() !== profile.id) {
+      return json({ error: 'You can only add a card to your own account' }, 403);
+    }
+    const userId = profile.id as string;
 
     const billing = await loadUserBillingRow(admin, authData.user.id);
     if (!billing) {

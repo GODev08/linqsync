@@ -1,5 +1,5 @@
 /// <reference path="../deno.d.ts" />
-// Single-file function (no _shared folder in Supabase Dashboard — deploy via CLI or paste this whole file).
+// Single-file function (no _shared imports) so it can also be pasted into the Supabase Dashboard.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -7,8 +7,15 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
     'authorization, x-client-info, apikey, content-type, x-supabase-api-version',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+
+// Rate limits, counted from guest_responses (shared by every function instance).
+const MAX_PER_IP_PER_PROJECT_HOUR = 3;
+const MAX_PER_IP_HOUR = 10;
+const MAX_PER_PROJECT_HOUR = 30;
+
+const LIMITS = { name: 200, firm: 200, role: 100, email: 254, phone: 40, message: 5000, source: 40 };
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -17,25 +24,31 @@ function json(data: unknown, status = 200) {
   });
 }
 
-function isValidInternationalPhone(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed || !/^[\d\s().+\-]+$/.test(trimmed)) return false;
-  const digits = trimmed.replace(/\D/g, '');
-  return digits.length >= 7 && digits.length <= 15;
+/** Escape text before putting it inside email HTML. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+/** Single-line text for email subjects. */
+function headerText(value: string, max = 150): string {
+  return value.replace(/[\r\n]+/g, ' ').slice(0, max);
+}
 
-function checkRateLimit(key: string, maxPerHour: number): boolean {
-  const now = Date.now();
-  const slot = rateLimitMap.get(key);
-  if (!slot || now > slot.resetAt) {
-    rateLimitMap.set(key, { count: 1, resetAt: now + 3_600_000 });
-    return true;
-  }
-  if (slot.count >= maxPerHour) return false;
-  slot.count++;
-  return true;
+/** Escape LIKE wildcards so a user-typed email matches literally. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+function isValidInternationalPhone(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || !/^[\d\s().+-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 7 && digits.length <= 15;
 }
 
 async function hashIp(req: Request): Promise<string> {
@@ -70,41 +83,60 @@ function resolveFromEmail(): string {
   return configured;
 }
 
-const APP_URL = () => Deno.env.get('APP_URL') ?? 'http://localhost:5173';
+const APP_URL = () => (Deno.env.get('APP_URL') ?? 'http://localhost:5173').replace(/\/$/, '');
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function markInviteResponded(
-  supabase: { rpc: (name: string, args: Record<string, unknown>) => Promise<{ error: unknown }>; from: (t: string) => any },
-  projectId: string,
-  email: string,
-  recipientId: string | null,
-) {
-  const { error: rpcErr } = await supabase.rpc('mark_invites_responded_for_email', {
+type Admin = ReturnType<typeof createClient>;
+
+/**
+ * The member's profile id ONLY when the request carries a valid session for
+ * the same email that was typed into the form. Anyone can type an email; only
+ * its owner can prove it.
+ */
+async function verifiedResponderId(req: Request, supabase: Admin, emailNorm: string): Promise<string | null> {
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) return null;
+  const { data, error } = await supabase.auth.getUser(authHeader.slice(7));
+  if (error || !data?.user?.email) return null;
+  if (data.user.email.trim().toLowerCase() !== emailNorm) return null;
+  const { data: profile } = await supabase
+    .from('users')
+    .select('id')
+    .eq('auth_id', data.user.id)
+    .maybeSingle();
+  return (profile?.id as string | undefined) ?? null;
+}
+
+async function markInviteResponded(supabase: Admin, projectId: string, emailNorm: string, responderId: string) {
+  const { error } = await supabase.rpc('mark_invites_responded_for_email', {
     p_project_id: projectId,
-    p_email: email,
+    p_email: emailNorm,
   });
-  if (!rpcErr) {
-    if (recipientId) {
-      await supabase
-        .from('invites')
-        .update({ recipient_id: recipientId })
-        .eq('project_id', projectId)
-        .ilike('email', email)
-        .eq('status', 'accepted');
-    }
+  if (error) {
+    console.warn('[handle-brief-response] mark_invites_responded_for_email:', error.message);
     return;
   }
-
   await supabase
     .from('invites')
-    .update({
-      status: 'accepted',
-      responded_at: new Date().toISOString(),
-      ...(recipientId ? { recipient_id: recipientId } : {}),
-    })
+    .update({ recipient_id: responderId })
     .eq('project_id', projectId)
-    .ilike('email', email)
-    .eq('status', 'pending');
+    .ilike('email', escapeLike(emailNorm))
+    .is('recipient_id', null);
+}
+
+async function countRecent(
+  supabase: Admin,
+  since: string,
+  filter: { ip_hash?: string; project_id?: string },
+): Promise<number> {
+  let query = supabase
+    .from('guest_responses')
+    .select('id', { count: 'exact', head: true })
+    .gte('created_at', since);
+  if (filter.ip_hash) query = query.eq('ip_hash', filter.ip_hash);
+  if (filter.project_id) query = query.eq('project_id', filter.project_id);
+  const { count, error } = await query;
+  if (error) throw new Error(`rate limit check failed: ${error.message}`);
+  return count ?? 0;
 }
 
 type ResponseBody = {
@@ -129,15 +161,15 @@ async function notifyOwner(opts: {
   responderEmail: string;
   message: string;
   bidAmount?: number;
-  responseId: string;
   projectId: string;
 }) {
   const resendKey = Deno.env.get('RESEND_API_KEY');
   if (!resendKey) return;
 
-  const bidLine = opts.bidAmount
-    ? `<p><strong>Bid amount:</strong> $${opts.bidAmount.toLocaleString()}</p>`
+  const bidLine = opts.bidAmount !== undefined
+    ? `<p><strong>Bid amount:</strong> $${escapeHtml(opts.bidAmount.toLocaleString('en-US'))}</p>`
     : '';
+  const projectUrl = `${APP_URL()}/projects/${encodeURIComponent(opts.projectId)}`;
 
   const html = `
     <div style="font-family:sans-serif;max-width:520px;margin:0 auto">
@@ -145,17 +177,17 @@ async function notifyOwner(opts: {
         <span style="font-size:1.2rem;font-weight:800;color:#fff">linq<span style="color:#E87A3C">sync</span></span>
       </div>
       <div style="background:#fff;border:1px solid #E0DBD0;border-top:none;padding:24px;border-radius:0 0 8px 8px">
-        <p style="color:#666;font-size:0.9rem;margin:0 0 16px">Hi ${opts.ownerName},</p>
+        <p style="color:#666;font-size:0.9rem;margin:0 0 16px">Hi ${escapeHtml(opts.ownerName)},</p>
         <p style="font-size:1rem;font-weight:600;color:#1C2B3A;margin:0 0 16px">
-          New response on <em>${opts.projectTitle}</em>
+          New response on <em>${escapeHtml(opts.projectTitle)}</em>
         </p>
         <div style="background:#F7F5F0;border-radius:8px;padding:16px;margin-bottom:16px">
-          <p style="margin:0 0 6px"><strong>${opts.responderName}</strong>${opts.responderFirm ? ` · ${opts.responderFirm}` : ''}</p>
-          <p style="margin:0 0 6px;color:#666;font-size:0.85rem">${opts.responderRole} · ${opts.responderEmail}</p>
+          <p style="margin:0 0 6px"><strong>${escapeHtml(opts.responderName)}</strong>${opts.responderFirm ? ` · ${escapeHtml(opts.responderFirm)}` : ''}</p>
+          <p style="margin:0 0 6px;color:#666;font-size:0.85rem">${escapeHtml(opts.responderRole)} · ${escapeHtml(opts.responderEmail)}</p>
           ${bidLine}
-          <p style="margin:12px 0 0;font-size:0.9rem;color:#333;border-top:1px solid #E0DBD0;padding-top:12px">${opts.message}</p>
+          <p style="margin:12px 0 0;font-size:0.9rem;color:#333;border-top:1px solid #E0DBD0;padding-top:12px;white-space:pre-wrap">${escapeHtml(opts.message)}</p>
         </div>
-        <a href="${APP_URL()}/projects/${opts.projectId}"
+        <a href="${escapeHtml(projectUrl)}"
            style="display:inline-block;background:#D4500A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
           View project in LinqSync →
         </a>
@@ -172,7 +204,7 @@ async function notifyOwner(opts: {
       body: JSON.stringify({
         from: `LinqSync <${resolveFromEmail()}>`,
         to: [opts.ownerEmail],
-        subject: `New response on "${opts.projectTitle}" — ${opts.responderName}`,
+        subject: headerText(`New response on "${opts.projectTitle}" — ${opts.responderName}`),
         html,
       }),
     });
@@ -198,36 +230,41 @@ serve(async (req: Request) => {
 
   const share_token = body.share_token?.trim();
   const name = body.name?.trim();
-  const firm = body.firm?.trim();
+  const firm = body.firm?.trim() || undefined;
   const role = body.role?.trim();
   const email = body.email?.trim();
-  const phone = body.phone?.trim();
+  const phone = body.phone?.trim() || undefined;
   const message = body.message?.trim();
   const bid_amount = body.bid_amount?.trim();
-  const source = body.source ?? 'brief_link';
+  const source = (body.source?.trim() || 'brief_link').slice(0, LIMITS.source);
 
-  const missing = (['share_token', 'name', 'role', 'email', 'message'] as const).filter(
-    (f) => !body[f]?.trim(),
-  );
-  if (missing.length > 0) {
+  if (!share_token || !name || !role || !email || !message) {
+    const missing = (['share_token', 'name', 'role', 'email', 'message'] as const).filter(
+      (f) => !body[f]?.trim(),
+    );
     return json({ error: `Missing required fields: ${missing.join(', ')}` }, 400);
   }
 
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email.length > LIMITS.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return json({ error: 'Invalid email address' }, 400);
   }
-
-  if (phone && !isValidInternationalPhone(phone)) {
+  if (phone && (phone.length > LIMITS.phone || !isValidInternationalPhone(phone))) {
     return json({ error: 'Invalid phone number. Use international format with country code.' }, 400);
   }
-
-  if (message && message.length > 5000) {
+  if (name.length > LIMITS.name || (firm?.length ?? 0) > LIMITS.firm || role.length > LIMITS.role) {
+    return json({ error: 'Name, firm or role is too long' }, 400);
+  }
+  if (message.length > LIMITS.message) {
     return json({ error: 'Message too long (max 5000 characters)' }, 400);
   }
 
-  const ipHash = await hashIp(req);
-  if (!checkRateLimit(`response:${ipHash}:${share_token}`, 3)) {
-    return json({ error: 'Too many submissions. Please try again later.' }, 429);
+  let bidAmount: number | undefined;
+  if (bid_amount) {
+    bidAmount = Number(bid_amount.replace(/[$,\s]/g, ''));
+    if (!Number.isFinite(bidAmount) || bidAmount < 0 || bidAmount >= 1e12) {
+      return json({ error: 'Invalid bid amount' }, 400);
+    }
+    bidAmount = Math.round(bidAmount * 100) / 100;
   }
 
   const supabase = createClient(
@@ -239,7 +276,7 @@ serve(async (req: Request) => {
     .from('projects')
     .select('id, title, owner_id, share_enabled, response_form_enabled')
     .eq('share_token', share_token)
-    .single();
+    .maybeSingle();
 
   if (projErr || !project) {
     return json({ error: 'Project not found' }, 404);
@@ -251,24 +288,39 @@ serve(async (req: Request) => {
     return json({ error: 'Response form is closed' }, 403);
   }
 
-  const emailNorm = email.toLowerCase();
+  const ipHash = await hashIp(req);
+  const since = new Date(Date.now() - 3_600_000).toISOString();
+  try {
+    const [perIpProject, perIp, perProject] = await Promise.all([
+      countRecent(supabase, since, { ip_hash: ipHash, project_id: project.id }),
+      countRecent(supabase, since, { ip_hash: ipHash }),
+      countRecent(supabase, since, { project_id: project.id }),
+    ]);
+    if (
+      perIpProject >= MAX_PER_IP_PER_PROJECT_HOUR
+      || perIp >= MAX_PER_IP_HOUR
+      || perProject >= MAX_PER_PROJECT_HOUR
+    ) {
+      return json({ error: 'Too many submissions. Please try again later.' }, 429);
+    }
+  } catch (err) {
+    console.error('[handle-brief-response]', err);
+    return json({ error: 'Failed to submit response. Please try again.' }, 500);
+  }
 
-  const { data: existingUser } = await supabase
-    .from('users')
-    .select('id')
-    .eq('email', emailNorm)
-    .maybeSingle();
+  const emailNorm = email.toLowerCase();
+  const responderId = await verifiedResponderId(req, supabase, emailNorm);
 
   const { data: duplicate } = await supabase
     .from('guest_responses')
     .select('id')
     .eq('project_id', project.id)
     .eq('responder_email', emailNorm)
+    .limit(1)
     .maybeSingle();
 
   if (duplicate) {
-    await markInviteResponded(supabase, project.id, emailNorm, existingUser?.id ?? null);
-
+    if (responderId) await markInviteResponded(supabase, project.id, emailNorm, responderId);
     return json({
       success: true,
       message: 'Your response has already been received. The project owner will be in touch.',
@@ -280,14 +332,14 @@ serve(async (req: Request) => {
     .from('guest_responses')
     .insert({
       project_id: project.id,
-      responder_id: existingUser?.id ?? null,
+      responder_id: responderId,
       responder_name: name,
       responder_firm: firm ?? null,
       responder_role: role,
       responder_email: emailNorm,
       responder_phone: phone ?? null,
-      message: message!,
-      bid_amount: bid_amount ? parseFloat(bid_amount) : null,
+      message,
+      bid_amount: bidAmount ?? null,
       status: 'new',
       ip_hash: ipHash,
       source,
@@ -300,7 +352,7 @@ serve(async (req: Request) => {
     return json({ error: 'Failed to submit response. Please try again.' }, 500);
   }
 
-  await markInviteResponded(supabase, project.id, emailNorm, existingUser?.id ?? null);
+  if (responderId) await markInviteResponded(supabase, project.id, emailNorm, responderId);
 
   const { data: owner } = await supabase
     .from('users')
@@ -313,13 +365,12 @@ serve(async (req: Request) => {
       ownerEmail: owner.email,
       ownerName: owner.full_name,
       projectTitle: project.title,
-      responderName: name!,
+      responderName: name,
       responderFirm: firm,
-      responderRole: role!,
+      responderRole: role,
       responderEmail: emailNorm,
-      message: message!,
-      bidAmount: bid_amount ? parseFloat(bid_amount) : undefined,
-      responseId: response.id,
+      message,
+      bidAmount,
       projectId: project.id,
     });
   }
@@ -327,7 +378,6 @@ serve(async (req: Request) => {
   return json({
     success: true,
     response_id: response.id,
-    is_member: !!existingUser,
     signup_url: `${APP_URL()}/signup?email=${encodeURIComponent(emailNorm)}`,
     message: 'Your response has been sent. The project owner will be in touch.',
   });

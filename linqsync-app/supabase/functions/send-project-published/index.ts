@@ -20,6 +20,21 @@ function json(data: unknown, status = 200) {
   });
 }
 
+/** Escape text before putting it inside email HTML. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Single-line text for email subjects. */
+function headerText(value: string, max = 150): string {
+  return value.replace(/[\r\n]+/g, ' ').slice(0, max);
+}
+
 function resolveFromEmail(): string {
   const configured = Deno.env.get('PUBLISH_FROM_EMAIL')?.trim();
   const fallback = 'onboarding@resend.dev';
@@ -125,20 +140,20 @@ serve(async (req: Request) => {
         <span style="font-size:1.2rem;font-weight:800;color:#fff">linq<span style="color:#E87A3C">sync</span></span>
       </div>
       <div style="background:#fff;border:1px solid #E0DBD0;border-top:none;padding:24px;border-radius:0 0 8px 8px">
-        <p style="color:#666;font-size:0.9rem;margin:0 0 16px">Hi ${caller.full_name ?? 'there'},</p>
+        <p style="color:#666;font-size:0.9rem;margin:0 0 16px">Hi ${escapeHtml(caller.full_name ?? 'there')},</p>
         <p style="font-size:1rem;color:#1C2B3A;margin:0 0 14px">
-          Your project brief <strong>"${projectTitle}"</strong> was published successfully.
+          Your project brief <strong>"${escapeHtml(projectTitle)}"</strong> was published successfully.
         </p>
         <p style="color:#666;font-size:0.9rem;margin:0 0 20px">
-          Published at: <strong>${publishTime}</strong>
+          Published at: <strong>${escapeHtml(publishTime)}</strong>
         </p>
         <p style="margin:0 0 10px">
-          <a href="${roomUrl}" style="display:inline-block;background:#D4500A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
+          <a href="${escapeHtml(roomUrl)}" style="display:inline-block;background:#D4500A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
             Open collaboration room →
           </a>
         </p>
         <p style="margin:0 0 10px">
-          <a href="${briefUrl}" style="display:inline-block;background:#1C2B3A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
+          <a href="${escapeHtml(briefUrl)}" style="display:inline-block;background:#1C2B3A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
             View public brief →
           </a>
         </p>
@@ -154,7 +169,7 @@ serve(async (req: Request) => {
       body: JSON.stringify({
         from: `LinqSync <${fromEmail}>`,
         to: [toEmail],
-        subject: `Published: "${projectTitle}"`,
+        subject: headerText(`Published: "${projectTitle}"`),
         html,
       }),
     });

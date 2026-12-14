@@ -20,6 +20,21 @@ function json(data: unknown, status = 200) {
   });
 }
 
+/** Escape text before putting it inside email HTML. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Single-line text for email subjects. */
+function headerText(value: string, max = 150): string {
+  return value.replace(/[\r\n]+/g, ' ').slice(0, max);
+}
+
 /** Resend only allows From addresses on domains you verify (not @gmail.com, etc.). */
 function resolveFromEmail(): string {
   const configured = Deno.env.get('INVITE_FROM_EMAIL')?.trim();
@@ -141,7 +156,7 @@ serve(async (req: Request) => {
     const projectTitle = projectRow?.title ?? 'a project brief';
     const senderName = sender?.full_name ?? 'A LinqSync member';
     const shareToken = projectRow?.share_token;
-    const briefUrl = shareToken ? `${appUrl}/brief/${shareToken}` : appUrl;
+    const briefUrl = shareToken ? `${appUrl}/brief/${encodeURIComponent(shareToken)}` : appUrl;
     const signupUrl = `${appUrl}/signup?email=${encodeURIComponent(toEmail)}`;
 
     const html = `
@@ -152,18 +167,18 @@ serve(async (req: Request) => {
       <div style="background:#fff;border:1px solid #E0DBD0;border-top:none;padding:24px;border-radius:0 0 8px 8px">
         <p style="color:#666;font-size:0.9rem;margin:0 0 16px">Hi,</p>
         <p style="font-size:1rem;color:#1C2B3A;margin:0 0 16px">
-          <strong>${senderName}</strong> invited you to respond to a project brief on LinqSync:
-          <em>${projectTitle}</em>
+          <strong>${escapeHtml(senderName)}</strong> invited you to respond to a project brief on LinqSync:
+          <em>${escapeHtml(projectTitle)}</em>
         </p>
-        <p style="color:#666;font-size:0.9rem;margin:0 0 8px">Role: <strong>${invite.role}</strong></p>
-        ${invite.message ? `<p style="background:#F7F5F0;border-radius:8px;padding:12px;font-size:0.9rem;color:#333">${invite.message}</p>` : ''}
+        <p style="color:#666;font-size:0.9rem;margin:0 0 8px">Role: <strong>${escapeHtml(invite.role)}</strong></p>
+        ${invite.message ? `<p style="background:#F7F5F0;border-radius:8px;padding:12px;font-size:0.9rem;color:#333;white-space:pre-wrap">${escapeHtml(invite.message)}</p>` : ''}
         <p style="margin:24px 0 12px">
-          <a href="${briefUrl}" style="display:inline-block;background:#D4500A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
+          <a href="${escapeHtml(briefUrl)}" style="display:inline-block;background:#D4500A;color:#fff;text-decoration:none;padding:10px 20px;border-radius:7px;font-size:0.88rem;font-weight:600">
             View project brief →
           </a>
         </p>
         <p style="color:#666;font-size:0.85rem;margin:0 0 16px">
-          New to LinqSync? <a href="${signupUrl}" style="color:#D4500A">Create a free account</a>
+          New to LinqSync? <a href="${escapeHtml(signupUrl)}" style="color:#D4500A">Create a free account</a>
           using this email address to connect your invite.
         </p>
         <p style="color:#999;font-size:0.75rem;margin-top:24px">
@@ -181,7 +196,7 @@ serve(async (req: Request) => {
       body: JSON.stringify({
         from: `LinqSync <${fromEmail}>`,
         to: [toEmail],
-        subject: `${senderName} invited you to "${projectTitle}" on LinqSync`,
+        subject: headerText(`${senderName} invited you to "${projectTitle}" on LinqSync`),
         html,
       }),
     });
