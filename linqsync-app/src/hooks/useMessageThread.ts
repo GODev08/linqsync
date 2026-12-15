@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import type { Message } from '../types/database';
 import { messageMatchesThread } from '../lib/messaging';
+import { setupError } from '../lib/setupError';
 
 type Options = {
   userId: string | undefined;
@@ -12,7 +13,10 @@ type Options = {
 
 function friendlySendError(message: string): string {
   if (/row-level security/i.test(message)) {
-    return 'Could not send message. Run sql/two_tier_free_model.sql in Supabase if this persists.';
+    return setupError(
+      'Could not send this message. Please try again.',
+      `Message insert blocked by RLS (${message}) — check sql/messages_rls_fix.sql and sql/two_tier_free_model.sql`,
+    );
   }
   return message;
 }
@@ -47,10 +51,9 @@ export function useMessageThread({ userId, partnerId, projectId = null, enabled 
       setMessages(data ?? []);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let readQuery = supabase
       .from('messages')
-      .update({ is_read: true } as any)
+      .update({ is_read: true })
       .eq('recipient_id', userId)
       .eq('sender_id', partnerId)
       .eq('is_read', false);
@@ -83,8 +86,7 @@ export function useMessageThread({ userId, partnerId, projectId = null, enabled 
         });
 
         if (msg.recipient_id === userId) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          void supabase.from('messages').update({ is_read: true } as any).eq('id', msg.id);
+          void supabase.from('messages').update({ is_read: true }).eq('id', msg.id);
         }
       })
       .subscribe();
@@ -104,7 +106,6 @@ export function useMessageThread({ userId, partnerId, projectId = null, enabled 
       setSending(true);
       setError(null);
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error: sendError } = await supabase
         .from('messages')
         .insert({
@@ -112,7 +113,7 @@ export function useMessageThread({ userId, partnerId, projectId = null, enabled 
           recipient_id: partnerId,
           body: trimmed,
           project_id: projectId ?? null,
-        } as any)
+        })
         .select()
         .single();
 

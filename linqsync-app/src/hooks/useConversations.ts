@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { buildConversations, type Conversation, type MessageMode } from '../lib/messaging';
+import { buildConversations, type Conversation, type MessageMode, type RawMessage } from '../lib/messaging';
 import type { Message } from '../types/database';
 
 export function useConversations(userId: string | undefined) {
@@ -15,12 +15,11 @@ export function useConversations(userId: string | undefined) {
     }
 
     setLoading(true);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data } = await supabase
       .from('messages')
       .select('*, sender:sender_id(*), recipient:recipient_id(*), project:project_id(id, title)')
       .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
-      .order('created_at', { ascending: false }) as { data: any[] | null };
+      .order('created_at', { ascending: false }) as { data: RawMessage[] | null };
 
     setConversations(buildConversations(data ?? [], userId));
     setLoading(false);

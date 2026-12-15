@@ -29,7 +29,6 @@ export type PublishResult =
 export async function publishProjectBrief(input: PublishInput): Promise<PublishResult> {
   const { details, chunks, attachmentPaths } = input;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase
     .from('projects')
     .insert({
@@ -53,7 +52,7 @@ export async function publishProjectBrief(input: PublishInput): Promise<PublishR
       fee_agreement_accepted_at: input.feeAgreementAcceptedAt,
       fee_agreement_user_id: input.feeAgreementUserId,
       linqsync_fee_pct: input.linqsyncFeePct,
-    } as any)
+    })
     .select('id')
     .single() as unknown as Promise<{ data: { id: string } | null; error: { message: string } | null }>);
 
@@ -81,8 +80,7 @@ export async function publishProjectBrief(input: PublishInput): Promise<PublishR
     };
   });
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: chunksError } = await supabase.from('project_chunks').insert(chunkRows as any);
+  const { error: chunksError } = await supabase.from('project_chunks').insert(chunkRows);
   if (chunksError) {
     await supabase.from('projects').delete().eq('id', projectId);
     return { error: `Brief sections failed to save: ${chunksError.message}` };

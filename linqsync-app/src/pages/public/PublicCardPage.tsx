@@ -45,8 +45,7 @@ export function PublicCardPage() {
       setOwner((profile ?? null) as PublicProfile | null);
 
       // Increment view count
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await supabase.from('professional_cards').update({ view_count: cardData.view_count + 1 } as any).eq('id', cardData.id);
+      await supabase.from('professional_cards').update({ view_count: cardData.view_count + 1 }).eq('id', cardData.id);
       setLoading(false);
     };
 

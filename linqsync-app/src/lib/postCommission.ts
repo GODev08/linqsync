@@ -15,7 +15,7 @@ const ELIGIBILITY_MAP: Record<string, string> = {
 
 /** DB requires referrer + upline + platform = 100 and platform >= 5 */
 export function normalizeCommissionSplit(split: CommissionSplit): CommissionSplit {
-  let referrerPct = Math.min(95, Math.max(50, split.referrerPct));
+  const referrerPct = Math.min(95, Math.max(50, split.referrerPct));
   let uplinePct = Math.min(30, Math.max(0, split.uplinePct));
   let platformPct = Math.round((100 - referrerPct - uplinePct) * 100) / 100;
 
@@ -60,8 +60,7 @@ export async function savePostCommission(params: {
     is_active: true,
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await supabase.from('post_commissions').insert(row as any);
+  const { error } = await supabase.from('post_commissions').insert(row);
 
   if (error) {
     return { error: new Error(error.message) };

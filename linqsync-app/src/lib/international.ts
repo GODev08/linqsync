@@ -4,7 +4,7 @@
 export function isValidInternationalPhone(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return false;
-  if (!/^[\d\s().+\-]+$/.test(trimmed)) return false;
+  if (!/^[\d\s().+-]+$/.test(trimmed)) return false;
   const digits = trimmed.replace(/\D/g, '');
   return digits.length >= 7 && digits.length <= 15;
 }
@@ -32,7 +32,7 @@ export function isValidInviteContact(contact: string): boolean {
 export function isValidInternationalLocation(value: string): boolean {
   const t = value.trim();
   if (t.length < 2 || t.length > 200) return false;
-  if (/^\d[\d\s\-]*$/.test(t)) return false;
+  if (/^\d[\d\s-]*$/.test(t)) return false;
   return true;
 }
 

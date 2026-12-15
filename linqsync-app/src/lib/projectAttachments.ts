@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { setupError } from './setupError';
 
 export const PROJECT_ATTACHMENTS_BUCKET = 'project-attachments';
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -84,14 +85,18 @@ export async function uploadProjectAttachment(
     const msg = error.message.toLowerCase();
     if (msg.includes('bucket') && msg.includes('not found')) {
       return {
-        error:
-          'Storage bucket missing. Run sql/project_attachments_storage.sql in Supabase SQL Editor.',
+        error: setupError(
+          'File uploads are not available right now. Please try again later.',
+          'Storage bucket project-attachments is missing — run sql/project_attachments_storage.sql',
+        ),
       };
     }
     if (msg.includes('row-level security') || msg.includes('policy')) {
       return {
-        error:
-          'Upload blocked by storage policy. Run sql/project_attachments_storage.sql in Supabase.',
+        error: setupError(
+          'This upload was not allowed. Please sign in again and retry.',
+          'Storage policy blocked the upload — check the policies in sql/project_attachments_storage.sql',
+        ),
       };
     }
     return { error: error.message };
@@ -133,4 +138,15 @@ export function attachmentDisplayName(path: string): string {
   const leaf = path.split('/').pop() ?? path;
   const dash = leaf.indexOf('-');
   return dash >= 0 ? leaf.slice(dash + 1) : leaf;
+}
+
+/** Paths for the documents chunk, falling back to project-level attachments. */
+export function documentsChunkAttachmentPaths(
+  chunkType: string,
+  chunkAttachments: string[] | null | undefined,
+  projectAttachments: string[] | null | undefined,
+): string[] {
+  if (chunkType !== 'documents') return [];
+  if (chunkAttachments?.length) return chunkAttachments;
+  return projectAttachments ?? [];
 }

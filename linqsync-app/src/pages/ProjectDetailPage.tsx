@@ -53,11 +53,9 @@ export function ProjectDetailPage() {
     if (!user || !project) return;
     setInviting(true);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const recipientData = inviteEmail ? ((await supabase.from('users').select('id').eq('email', inviteEmail).maybeSingle()).data as any) : null;
+    const recipientData = inviteEmail ? ((await supabase.from('users').select('id').eq('email', inviteEmail).maybeSingle()).data) : null;
     const recipient = recipientData?.id ?? null;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error } = await supabase.from('invites').insert({
       project_id: project.id,
       sender_id: user.id,
@@ -65,7 +63,7 @@ export function ProjectDetailPage() {
       email: inviteEmail || null,
       role: inviteRole,
       message: inviteMessage || null,
-    } as any);
+    });
 
     if (error) { toast.error(error.message); }
     else {
@@ -80,13 +78,12 @@ export function ProjectDetailPage() {
     e.preventDefault();
     if (!user || !project) return;
     setSubmittingBid(true);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error } = await supabase.from('bids').insert({
       project_id: project.id,
       bidder_id: user.id,
       amount: bidAmount ? parseFloat(bidAmount) : null,
       proposal: bidProposal || null,
-    } as any);
+    });
     if (error) { toast.error(error.message); }
     else {
       toast.success('Bid submitted!');
@@ -97,8 +94,7 @@ export function ProjectDetailPage() {
   };
 
   const updateBidStatus = async (bidId: string, status: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await supabase.from('bids').update({ status, reviewed_at: new Date().toISOString() } as any).eq('id', bidId);
+    const { error } = await supabase.from('bids').update({ status, reviewed_at: new Date().toISOString() }).eq('id', bidId);
     if (!error) {
       setBids((prev) => prev.map((b) => b.id === bidId ? { ...b, status: status as never } : b));
       toast.success('Bid status updated');

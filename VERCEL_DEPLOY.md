@@ -1,110 +1,61 @@
-# Deploy LinqSync frontend to Vercel
+# Deploy the LinqSync frontend to Vercel
 
-The React app lives in **`linqsync-app/`**. Supabase (database, auth, edge functions) stays on Supabase — only the static SPA is deployed to Vercel.
+The React app in **`linqsync-app/`** is a static SPA. Vercel hosts only that. Database, auth and edge functions stay on Supabase ([SUPABASE_DEPLOY.md](SUPABASE_DEPLOY.md)).
 
----
-
-## Option A — Vercel Dashboard (recommended)
-
-### 1. Import the repo
-
-1. Go to [vercel.com/new](https://vercel.com/new).
-2. Import your GitHub repo (`linqsync`).
-3. **Root Directory:** click **Edit** → set to **`linqsync-app`** (required — repo root is not the app).
-4. Framework Preset should auto-detect **Vite**.
-
-| Setting | Value |
-|---------|--------|
-| Root Directory | `linqsync-app` |
-| Build Command | `npm run build` |
-| Output Directory | `dist` |
-| Install Command | `npm install` |
-
-### 2. Environment variables
-
-In **Project → Settings → Environment Variables**, add (Production + Preview):
-
-| Name | Example |
-|------|---------|
-| `VITE_SUPABASE_URL` | `https://xxxx.supabase.co` |
-| `VITE_SUPABASE_ANON_KEY` | `eyJ...` (anon key, not service role) |
-| `VITE_STRIPE_PUBLISHABLE_KEY` | `pk_test_...` or `pk_live_...` |
-| `VITE_STRIPE_PRICE_ID_MONTHLY` | `price_...` |
-| `VITE_STRIPE_PRICE_ID_ANNUAL` | `price_...` |
-| `VITE_APP_URL` | `https://your-project.vercel.app` (your real Vercel URL) |
-
-Copy values from your local `linqsync-app/.env`. Do **not** commit `.env` to git.
-
-### 3. Deploy
-
-Click **Deploy**. After the first deploy, copy the production URL and update:
-
-- **`VITE_APP_URL`** on Vercel to that URL (redeploy after changing).
-- **Supabase** → Authentication → URL Configuration:
-  - **Site URL:** `https://your-project.vercel.app`
-  - **Redirect URLs:** add `https://your-project.vercel.app/**`
-- **Supabase Edge secrets:** `APP_URL=https://your-project.vercel.app`
-- **Stripe Checkout** (if used): success/cancel URLs already use `VITE_APP_URL` from the app.
-
-### 4. Custom domain (optional)
-
-Vercel → **Domains** → add `linqsync.com` (or your domain), then set `VITE_APP_URL` to that domain and update Supabase/Stripe URLs again.
+Production: **https://linqsync-app.vercel.app**. It's built automatically when `main` is pushed to GitHub.
 
 ---
 
-## Option B — Vercel CLI
+## 1. Import the repo
 
-From the repo:
+1. [vercel.com/new](https://vercel.com/new) → import the GitHub repo.
+2. **Root Directory:** `linqsync-app`. This is required, because the repo root isn't the app.
+3. The framework preset detects **Vite**. Build `npm run build`, output `dist`. `linqsync-app/vercel.json` already sets these, plus the SPA rewrite and security headers.
 
-```powershell
+## 2. Environment variables
+
+Under **Project → Settings → Environment Variables**, add these for **Production** and **Preview**:
+
+| Name | Value |
+|---|---|
+| `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` (Supabase → Project Settings → API Keys). The legacy `VITE_SUPABASE_ANON_KEY` also works |
+| `VITE_APP_URL` | `https://linqsync-app.vercel.app` (https, no trailing slash); used in share links |
+| `VITE_STRIPE_PUBLISHABLE_KEY` | `pk_test_…` / `pk_live_…`. Optional: the current app redirects to Stripe Checkout and doesn't load Stripe.js |
+
+**The `VITE_` prefix is required.** Vite only puts variables starting with `VITE_` into the browser bundle, and it does so **at build time**. So:
+
+- Variables without the prefix are invisible to the app. That includes the `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `POSTGRES_*` and other variables the **Vercel↔Supabase integration** adds; the app doesn't use them.
+- After adding or changing a variable, **redeploy**. Running deployments keep their old values.
+- Never put a secret key (`sk_…`, `sb_secret_…`, service role) in a `VITE_` variable. It would be public.
+
+## 3. After the first deploy
+
+- **Supabase → Authentication → URL Configuration:**
+  - Site URL: `https://linqsync-app.vercel.app`
+  - Redirect URLs: add `https://linqsync-app.vercel.app/**`
+- **Supabase edge secrets:** `APP_URL` and `ALLOWED_ORIGINS` must include the same origin ([SUPABASE_DEPLOY.md](SUPABASE_DEPLOY.md#secrets)).
+- **Custom domain** (optional): add it under Vercel → Domains, then update `VITE_APP_URL`, the Supabase URLs, `APP_URL` and `ALLOWED_ORIGINS`.
+
+## CLI alternative
+
+```bash
 cd linqsync-app
-npm install
-npx vercel login
 npx vercel link
+npx vercel env add VITE_SUPABASE_URL production
+npx vercel env add VITE_SUPABASE_PUBLISHABLE_KEY production
+npx vercel env add VITE_APP_URL production
+npx vercel --prod
 ```
-
-Add env vars (once per project):
-
-```powershell
-npx vercel env add VITE_SUPABASE_URL
-npx vercel env add VITE_SUPABASE_ANON_KEY
-npx vercel env add VITE_STRIPE_PUBLISHABLE_KEY
-npx vercel env add VITE_STRIPE_PRICE_ID_MONTHLY
-npx vercel env add VITE_STRIPE_PRICE_ID_ANNUAL
-npx vercel env add VITE_APP_URL
-```
-
-Deploy:
-
-```powershell
-npx vercel          # preview
-npx vercel --prod   # production
-```
-
----
-
-## SPA routing
-
-`linqsync-app/vercel.json` rewrites all non-asset routes to `index.html` so React Router works (`/dashboard`, `/projects/new`, `/p/:token`, etc.).
 
 ---
 
 ## Troubleshooting
 
-| Issue | Fix |
-|-------|-----|
-| Build runs from repo root, fails | Set **Root Directory** to `linqsync-app` |
-| Blank page / missing env | All `VITE_*` vars must be set on Vercel; redeploy after adding |
-| Login redirect fails | Add Vercel URL to Supabase Auth redirect URLs |
-| Stripe checkout wrong return URL | Set `VITE_APP_URL` to production URL and redeploy |
-| 404 on refresh | Ensure `vercel.json` rewrites are committed |
-
----
-
-## What is NOT deployed on Vercel
-
-- PostgreSQL / RLS → Supabase  
-- Edge Functions → `supabase functions deploy`  
-- Stripe webhooks → Supabase function URL  
-
-See `SUPABASE_DEPLOY.md` and `ARCHITECTURE.md` for backend setup.
+| Symptom | Fix |
+|---|---|
+| **Blank page**; the console shows *Missing Supabase environment variables* | The build had no `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY`. Check the names (prefix!) and the environment (Production ticked), then redeploy |
+| To check what a deployment was built with | Open the deployed `/assets/index-*.js` and search for `supabase.co`. No match means the variables were missing at build time |
+| Build runs from the repo root and fails | Set **Root Directory** to `linqsync-app` |
+| Login redirect fails | Add the URL to Supabase Auth Redirect URLs |
+| 404 on refresh | `vercel.json` rewrites must be committed |

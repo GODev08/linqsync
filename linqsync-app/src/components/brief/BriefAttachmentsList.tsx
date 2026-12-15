@@ -74,14 +74,3 @@ export function BriefAttachmentsList({ paths, className = '' }: Props) {
     </div>
   );
 }
-
-/** Paths for the documents chunk, falling back to project-level attachments. */
-export function documentsChunkAttachmentPaths(
-  chunkType: string,
-  chunkAttachments: string[] | null | undefined,
-  projectAttachments: string[] | null | undefined,
-): string[] {
-  if (chunkType !== 'documents') return [];
-  if (chunkAttachments?.length) return chunkAttachments;
-  return projectAttachments ?? [];
-}

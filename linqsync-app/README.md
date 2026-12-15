@@ -1,201 +1,76 @@
-# LinqSync — Frontend Application
+# LinqSync — frontend
 
-The professional network built for the construction and real estate industry.
+React SPA for LinqSync. Project overview, architecture and feature status are in the [root README](../README.md).
 
-## Tech Stack
+## Stack
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React 18 + TypeScript + Vite |
-| Styling | Tailwind CSS v3 |
-| Routing | React Router v6 |
-| State | Zustand |
-| Data Fetching | Supabase JS + custom hooks |
-| Backend / DB | Supabase (PostgreSQL 15) |
-| Auth | Supabase Auth (email/password + magic link) |
-| Storage | Supabase Storage |
-| Payments | Stripe (Subscriptions + Connect) |
-| Email | Resend (via Edge Functions) |
-| Deployment | Vercel (frontend) + Supabase (backend) |
+React 19 · TypeScript · Vite · Tailwind CSS 3 · React Router 7 · Zustand · Supabase JS · hosted on Vercel.
 
----
+## Run locally
 
-## Project Structure
+```bash
+cp .env.example .env    # see below
+npm install
+npm run dev             # http://localhost:5173
+```
+
+`.env` (the same names are used on Vercel; see [VERCEL_DEPLOY.md](../VERCEL_DEPLOY.md)):
+
+| Variable | Required | Value |
+|---|---|---|
+| `VITE_SUPABASE_URL` | yes | `https://<ref>.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | yes | `sb_publishable_…` (or legacy `VITE_SUPABASE_ANON_KEY`) |
+| `VITE_APP_URL` | yes in production | Public site URL, used in share links |
+| `VITE_STRIPE_PUBLISHABLE_KEY` | no | Not used by the current checkout flow |
+| `VITE_DEV_SKIP_TIER_2` | no | Local dev only: bypasses the Tier 2 gate in the commission builder. Never set in production |
+
+Only `VITE_*` values reach the browser. Never put secret keys in them.
+
+The backend (database, auth, edge functions) must be set up first: [SUPABASE_DEPLOY.md](../SUPABASE_DEPLOY.md).
+
+## Scripts
+
+| Command | |
+|---|---|
+| `npm run dev` | Dev server |
+| `npm run build` | Type-check (`tsc -b`) and production build to `dist/` |
+| `npm run lint` | ESLint. It must pass with 0 errors (CI); warnings are React Compiler readiness hints |
+| `npx tsc -p supabase/functions/tsconfig.json` | Type-check the edge functions |
+| `deno test --allow-env supabase/functions/tests/` | Edge-function unit tests |
+
+## Layout
 
 ```
 src/
-├── components/
-│   ├── auth/           # ProtectedRoute guard
-│   ├── layout/         # AppLayout, Sidebar, NotificationBell
-│   └── ui/             # Avatar, Modal, EmptyState, Spinner, Select
-├── hooks/
-│   ├── useAuth.ts      # Supabase auth session listener
-│   └── useNotifications.ts  # Realtime notifications hook
-├── lib/
-│   ├── constants.ts    # USER_ROLES, PROJECT_TYPES, COMMISSION_RATES
-│   ├── stripe.ts       # Stripe.js loader
-│   ├── supabase.ts     # Supabase client
-│   └── utils.ts        # formatCurrency, formatDate, cn(), etc.
-├── pages/
-│   ├── auth/           # LoginPage, SignupPage (2-step onboarding)
-│   ├── public/         # LandingPage, PublicCardPage, ReferralLandingPage
-│   ├── BillingPage.tsx
-│   ├── CardPage.tsx
-│   ├── DashboardPage.tsx
-│   ├── DiscoverPage.tsx
-│   ├── EarningsPage.tsx
-│   ├── MessagesPage.tsx
-│   ├── NewProjectPage.tsx
-│   ├── ProjectDetailPage.tsx
-│   └── ProjectsPage.tsx
-├── store/
-│   └── authStore.ts    # Zustand store: user, membership tier
-├── types/
-│   └── database.ts     # All TypeScript interfaces matching DB schema
-├── App.tsx             # All routes wired up
-└── index.css           # Tailwind + custom design system
+  App.tsx            routes
+  pages/             one file per screen (auth/, public/ for signed-out pages)
+  components/        UI by feature (brief, invites, messaging, post-wizard, …)
+  hooks/             data hooks (auth, conversations, notifications, …)
+  lib/               Supabase client, API helpers, formatting
+  store/authStore.ts signed-in user and profile (Zustand)
+  types/database.ts  table types
 supabase/
-└── functions/
-    ├── activate-tier-2/           # $250 one-time Tier 2 checkout
-    ├── stripe-webhook/            # Tier 2 payment + Connect transfer events
-    └── create-connect-onboarding/ # Stripe Connect for commission payouts
+  functions/         Deno edge functions (deployed with the Supabase CLI, not Vercel)
+  config.toml        per-function JWT settings
 ```
 
----
+Data access goes straight to Supabase with the user's session, and row-level security decides what each user can read or write. Anything that needs the service role, Stripe or email goes through an edge function. Signed-out pages read only the `public_profiles` view and the `handle-brief-view` function.
 
-## Setup
+## Routes
 
-### 1. Clone & Install
-
-```bash
-cd linqsync-app
-npm install
-```
-
-### 2. Environment Variables
-
-```bash
-cp .env.example .env
-```
-
-Fill in `.env` with your values:
-
-```env
-VITE_SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJ...
-VITE_STRIPE_PUBLISHABLE_KEY=pk_live_...
-VITE_APP_URL=https://linqsync.com
-```
-
-### 3. Database (Supabase)
-
-Run the SQL files in order in the Supabase SQL Editor (full steps: [`../SUPABASE_DEPLOY.md`](../SUPABASE_DEPLOY.md)):
-```
-01_schema.sql → 02_rls.sql → 03_referral_payout.sql → 05_chunks_and_guest_responses.sql
-→ 07_post_commissions.sql → 07_auth_onboarding.sql → 08_complete_profile_rpc.sql
-→ sql/two_tier_free_model.sql
-```
-(`04` and `06` are Edge Function TypeScript — not run in SQL Editor.)
-
-Enable Realtime on: `messages`, `notifications`, `invites`, `bids`
-
-Enable `pg_cron` extension for monthly payout scheduling.
-
-Create Storage bucket: `project-attachments` (private)
-
-### 4. Edge Functions (Supabase)
-
-```bash
-# Install Supabase CLI
-npm install -g supabase
-
-# Login
-supabase login
-
-# Link to your project
-supabase link --project-ref <your-project-ref>
-
-# Set secrets
-supabase secrets set \
-  STRIPE_SECRET_KEY=sk_live_... \
-  STRIPE_WEBHOOK_SECRET=whsec_... \
-  SUPABASE_SERVICE_ROLE_KEY=eyJ... \
-  RESEND_API_KEY=re_... \
-  APP_URL=https://linqsync.com \
-  TIER_2_PRICE_CENTS=25000 \
-  IP_SALT=<random-32-char-string>
-
-# Deploy edge functions
-supabase functions deploy activate-tier-2
-supabase functions deploy stripe-webhook
-supabase functions deploy create-connect-onboarding
-supabase functions deploy charge-commission-claim
-```
-
-### 5. Stripe Configuration
-
-1. **Tier 2** — one-time `$250` charge is created dynamically by `activate-tier-2` (no recurring price IDs needed).
-2. Enable **Stripe Connect** for commission payouts to members.
-3. Add webhook endpoint: `https://<your-project>.supabase.co/functions/v1/stripe-webhook`
-4. Select events:
-   - `checkout.session.completed`
-   - `transfer.paid` / `transfer.failed`
-
-### 6. Run Locally
-
-```bash
-npm run dev
-```
-
-### 7. Deploy to Vercel
-
-```bash
-# Connect repo to Vercel, or:
-npx vercel --prod
-```
-
-Set the same environment variables in Vercel Dashboard > Project Settings > Environment Variables.
-
----
-
-## Key Routes
-
-| Route | Description | Auth |
-|-------|-------------|------|
-| `/` | Marketing landing page | Public |
-| `/join?ref=<code>` | Referral landing page | Public |
-| `/card/<token>` | Public professional card | Public |
-| `/login` | Sign in (password + magic link) | Public |
-| `/signup` | 2-step onboarding with referral capture | Public |
-| `/dashboard` | Overview + stats | Protected |
-| `/card` | Edit professional card + analytics | Protected |
-| `/projects` | Project list + management | Protected |
-| `/projects/new` | Post new project | Protected |
-| `/projects/:id` | Project detail + bids + invites | Protected |
-| `/discover` | Search/filter professional directory | Protected |
-| `/messages` | Real-time DMs | Protected |
-| `/earnings` | Referral tree + payout history | Protected |
-| `/billing` | Tier 1 / Tier 2 membership + Activate Commission Access | Protected |
-
----
-
-## Payout Structure
-
-| Level | Rate | Per member/month |
-|-------|------|-----------------|
-| 1 | 20% | $2.00 |
-| 2 | 10% | $1.00 |
-| 3 | 5% | $0.50 |
-| 4 | 2.5% | $0.25 |
-| 5 | 1% | $0.10 |
-
-Payouts are processed on the 1st of each month via Stripe Connect.
-
----
-
-## Membership tiers
-
-- **Tier 1 (free)** — join, post briefs, share card, invite, discover, message
-- **Tier 2 ($250/year)** — commission economy: attach commissions, promote projects, earn payouts
-- Tier 2 is activated via Stripe Checkout; webhook upgrades `users.membership_tier`
-- Commission writes are gated server-side via `is_tier_2_member()` RLS
+| Route | Page | Access |
+|---|---|---|
+| `/` | Landing | Public |
+| `/pricing` | Tier 1 / Tier 2 | Public |
+| `/join?ref=<code>` | Referral landing | Public |
+| `/card/:token` | Public professional card | Public |
+| `/brief/:token`, `/p/:token` | Shared project brief (guests can respond) | Public |
+| `/login`, `/signup` | Password or magic link; signup keeps the referral code | Public |
+| `/dashboard` | Overview | Member |
+| `/card` | Edit professional card | Member |
+| `/projects`, `/projects/new`, `/projects/:id` | Briefs, post wizard, collaboration room | Member |
+| `/discover` | Directory and commissions | Member |
+| `/messages`, `/invites`, `/bids` | Messaging, invites, bids | Member |
+| `/earnings` | Referral earnings | Member |
+| `/billing` | Membership, Tier 2 checkout, card on file | Member |
+| `/portfolio` | Coming soon | Member |

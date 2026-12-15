@@ -37,7 +37,6 @@ export async function sendProjectInvite(params: {
     recipientId = await resolveRecipientIdByEmail(contact);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await supabase
     .from('invites')
     .insert({
@@ -47,7 +46,7 @@ export async function sendProjectInvite(params: {
       email: contact,
       role: params.role,
       message: params.message ?? null,
-    } as any)
+    })
     .select('id')
     .single();
 

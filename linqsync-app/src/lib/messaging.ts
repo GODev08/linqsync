@@ -34,7 +34,7 @@ export function messageMatchesThread(
   return msg.project_id == null;
 }
 
-type RawMessage = Message & {
+export type RawMessage = Message & {
   sender?: User | null;
   recipient?: User | null;
   project?: Pick<Project, 'id' | 'title'> | null;

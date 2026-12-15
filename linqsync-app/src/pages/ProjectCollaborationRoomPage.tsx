@@ -20,10 +20,8 @@ import { SendInviteRow } from '../components/invites/SendInviteRow';
 import { updateBidStatus as updateBidStatusApi } from '../lib/bids';
 import { MessageThread } from '../components/messaging/MessageThread';
 import { messagesThreadPath } from '../lib/messaging';
-import {
-  BriefAttachmentsList,
-  documentsChunkAttachmentPaths,
-} from '../components/brief/BriefAttachmentsList';
+import { BriefAttachmentsList } from '../components/brief/BriefAttachmentsList';
+import { documentsChunkAttachmentPaths } from '../lib/projectAttachments';
 
 type Chunk = {
   id: string;

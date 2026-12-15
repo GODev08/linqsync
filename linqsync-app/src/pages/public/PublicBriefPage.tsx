@@ -16,10 +16,8 @@ import {
 import { calcCommission, type CommissionSplit } from '../../lib/commission';
 import { submitGuestBriefResponse } from '../../lib/guestBrief';
 import { readFunctionInvokeBody } from '../../lib/edgeFunctionInvoke';
-import {
-  BriefAttachmentsList,
-  documentsChunkAttachmentPaths,
-} from '../../components/brief/BriefAttachmentsList';
+import { BriefAttachmentsList } from '../../components/brief/BriefAttachmentsList';
+import { documentsChunkAttachmentPaths } from '../../lib/projectAttachments';
 
 type Chunk = {
   id: string;

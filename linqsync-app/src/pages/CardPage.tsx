@@ -93,7 +93,6 @@ export function CardPage() {
 
     const split = (s: string) => s.split(',').map((v) => v.trim()).filter(Boolean);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (supabase
       .from('professional_cards')
       .update({
@@ -104,7 +103,7 @@ export function CardPage() {
         specialties: split(form.specialties),
         services: split(form.services),
         project_types: split(form.project_types),
-      } as any)
+      })
       .eq('user_id', user.id)
       .select()
       .single() as unknown as Promise<{ data: ProfessionalCard | null; error: Error | null }>);

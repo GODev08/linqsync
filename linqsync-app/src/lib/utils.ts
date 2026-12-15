@@ -75,6 +75,11 @@ export function getRoleLabel(role: string): string {
   return labels[role] ?? role;
 }
 
+/** Display role from enum value or free text */
+export function formatInvitedRole(role: string): string {
+  return getRoleLabel(role) !== role ? getRoleLabel(role) : role;
+}
+
 export function getBidStatusColor(status: string): string {
   const colors: Record<string, string> = {
     submitted: 'badge-gray',

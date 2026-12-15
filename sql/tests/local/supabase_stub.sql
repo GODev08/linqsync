@@ -18,6 +18,8 @@ CREATE ROLE supabase_storage_admin NOLOGIN;
 
 CREATE SCHEMA auth;
 CREATE SCHEMA storage;
+-- Supabase creates this (empty) publication for Realtime; 10_realtime.sql adds tables.
+CREATE PUBLICATION supabase_realtime;
 CREATE SCHEMA extensions;
 GRANT USAGE ON SCHEMA auth, storage, extensions TO anon, authenticated, service_role;
 

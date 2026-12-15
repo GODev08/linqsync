@@ -7,7 +7,7 @@ import { DEFAULT_COMMISSION, type CommissionSplit } from '../lib/commission';
 import { defaultSuggestedFeePct } from '../lib/linqsyncSuccessFee';
 import { SendInviteRow } from '../components/invites/SendInviteRow';
 import { isValidInviteContact } from '../lib/invites';
-import { formatInvitedRole } from '../components/invites/SendInviteRow';
+import { formatInvitedRole } from '../lib/utils';
 import { useCommissionAccess } from '../hooks/useCommissionAccess';
 import { useHasCardOnFile } from '../hooks/useHasCardOnFile';
 import { isValidInternationalLocation } from '../lib/international';
@@ -48,6 +48,7 @@ import {
 } from '../lib/cardSetup';
 import { userHasCardOnFile } from '../lib/billing';
 import { refreshTierAfterCheckout } from '../lib/payments';
+import { setupError } from '../lib/setupError';
 
 function initialWizardState(userId: string | undefined) {
   const draft = userId ? loadPostWizardDraft(userId) : null;
@@ -337,7 +338,10 @@ export function NewProjectPage() {
       const msg = result.error.toLowerCase();
       if (msg.includes('authority') || msg.includes('column') || msg.includes('fee_agreement')) {
         toast.error(
-          'Run sql/two_tier_free_model.sql and sql/project_authority_confirmation.sql in Supabase, then try again.',
+          setupError(
+            "We couldn't publish this brief. Please try again in a few minutes.",
+            `Publish failed (${result.error}) — apply sql/two_tier_free_model.sql, sql/project_authority_confirmation.sql and 08_security_hardening.sql`,
+          ),
           { duration: 8000 },
         );
       } else if (msg.includes('tier') || msg.includes('post_comm')) {

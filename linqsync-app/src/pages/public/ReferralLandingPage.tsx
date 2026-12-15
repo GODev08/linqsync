@@ -90,15 +90,21 @@ export function ReferralLandingPage() {
 
         {/* Commission table */}
         <div className="mt-12 card overflow-hidden">
-          <div className="card-header">
+          <div className="card-header flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-gray-900">Referral Commission Structure</h3>
+            <span className="inline-flex items-center rounded-full bg-brand-orange/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-brand-orange">
+              Coming soon
+            </span>
           </div>
+          <p className="px-6 pt-3 text-xs text-gray-500 text-left">
+            Multi-level referral earnings are not live yet. The rates below are planned and may change before launch.
+          </p>
           <div className="divide-y divide-gray-100">
             {COMMISSION_RATES.map((r) => (
               <div key={r.level} className="px-6 py-3 flex items-center justify-between text-sm">
                 <span className="text-gray-600">Level {r.level} referral</span>
                 <div className="flex items-center gap-3">
-                  <span className="badge-primary">{r.rate}%</span>
+                  <span className="badge-gray">{r.rate}%</span>
                   <span className="font-semibold text-gray-900">of qualifying referral earnings</span>
                 </div>
               </div>

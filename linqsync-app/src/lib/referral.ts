@@ -72,7 +72,7 @@ export async function resolveSignupReferrer(params: {
     });
   };
 
-  let { data, error } = await callRpc(code);
+  const { data, error } = await callRpc(code);
 
   if (!error && data) {
     const row = data as RpcReferrerPayload;

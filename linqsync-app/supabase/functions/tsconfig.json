@@ -1,4 +1,8 @@
 {
+  // Editor/CI type-check for the Deno edge functions with plain TypeScript:
+  //   npx tsc -p supabase/functions/tsconfig.json   (from linqsync-app/)
+  // Remote imports (esm.sh, deno.land) are declared in deno.d.ts.
+  // Unit tests: deno test --allow-env supabase/functions/tests/
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM"],
@@ -7,7 +11,8 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
     "types": []
   },
-  "include": ["deno.d.ts", "ensure-profile/**/*.ts", "stripe-webhook/**/*.ts"]
+  "include": ["deno.d.ts", "*/index.ts", "_shared/*.ts"]
 }

@@ -1,37 +1,39 @@
-# Project invite emails
+# Invite and publish emails (Resend)
 
-Sending an invite from the app **always saves a row** in `invites`.  
-**Email is separate** — it only sends if Resend is configured on Supabase.
+Sending an invite always saves a row in `invites`, and publishing always saves the project. **Email is optional.** It's sent only when Resend is configured; otherwise the functions return `emailSent: false` with the reason, and the action still succeeds.
 
-## Why no email arrived
-
-1. **No email integration was wired** — only database insert (now fixed with `send-project-invite`).
-2. **`RESEND_API_KEY` not set** in Supabase Edge Function secrets.
-3. **Function not deployed** — `send-project-invite` must be deployed like other functions.
-4. **Resend sandbox** — test emails only go to your Resend account email until domain is verified.
-5. **Spam folder** — check junk for `notifications@linqsync.com` or `onboarding@resend.dev`.
+| Email | Function | Sender secret |
+|---|---|---|
+| Project invite | `send-project-invite` | `INVITE_FROM_EMAIL` |
+| Publish confirmation | `send-project-published` | `PUBLISH_FROM_EMAIL` |
+| New guest response (to the owner) | `handle-brief-response` | `INVITE_FROM_EMAIL` |
 
 ## Setup
-1-611-1330.
-```bash
-cd linqsync-app
-npx supabase login
-npx supabase link --project-ref YOUR_PROJECT_REF
 
-npx supabase secrets set \
-  RESEND_API_KEY=re_... \
-  APP_URL=http://localhost:5173 \
-  INVITE_FROM_EMAIL=onboarding@resend.dev
+1. Create a Resend account and **verify your sending domain**. Until then, Resend only delivers to your own account address.
+2. Set the Supabase secrets (from a file outside the repo):
+   ```bash
+   npx supabase secrets set --project-ref <ref> --env-file /path/outside/repo/email.env
+   ```
+   with
+   ```env
+   RESEND_API_KEY=re_...
+   INVITE_FROM_EMAIL=notifications@your-verified-domain.com
+   PUBLISH_FROM_EMAIL=notifications@your-verified-domain.com
+   ```
+   Consumer addresses (`@gmail.com` etc.) are rejected as senders, and the functions fall back to `onboarding@resend.dev`.
+3. `APP_URL` must be the public site URL; links in the emails use it.
 
-npx supabase functions deploy send-project-invite
-```
-
-For production, verify your domain in Resend and set:
-
-`INVITE_FROM_EMAIL=notifications@yourdomain.com`
+All names, titles and messages are HTML-escaped before they go into an email ([docs/SECURITY_AUDIT.md](../docs/SECURITY_AUDIT.md)).
 
 ## What the invitee receives
 
-- Subject: `{Your name} invited you to "{Project title}" on LinqSync`
-- Link to view the brief (`/brief/{share_token}`)
-- Link to sign up with the same email
+- Subject: `{Sender} invited you to "{Project title}" on LinqSync`
+- A link to the brief (`/brief/{share_token}`)
+- A link to sign up with the same email, so the invite is linked to the new account
+
+## No email arrived?
+
+1. `RESEND_API_KEY` is not set, or the function response says `emailSent: false`.
+2. The domain isn't verified in Resend, so only your Resend account address receives mail.
+3. Check the spam folder.

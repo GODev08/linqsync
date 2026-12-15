@@ -34,7 +34,7 @@ export function BriefCard({ project }: Props) {
   const openCollaborationRoom = () => {
     if (project.isDemo) {
       toast.error(
-        'Sample brief only — run sql/dev/seed_demo_projects.sql in the Supabase SQL Editor, then refresh the dashboard.',
+        'This is a sample brief. Post your first brief to open its collaboration room.',
       );
       return;
     }

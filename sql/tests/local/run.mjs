@@ -3,8 +3,9 @@
 //   cd sql/tests/local && npm install && npm test
 //
 // Spins up Postgres 17 in-process (PGlite), stubs the Supabase platform pieces,
-// applies the repo SQL in deployment order, applies 08_security_hardening.sql
-// twice (idempotency), then runs sql/tests/security_checks.sql.
+// applies the repo SQL in deployment order (SUPABASE_DEPLOY.md), applies
+// 08_security_hardening.sql, 09_account_deletion.sql and 10_realtime.sql twice
+// each (idempotency), then runs sql/tests/security_checks.sql.
 // Exit code 0 = all checks passed.
 
 import { PGlite } from '@electric-sql/pglite';
@@ -76,11 +77,13 @@ const baseline = process.argv.includes('--baseline');
 if (baseline) {
   console.log('Hardening migration SKIPPED (--baseline): failures below are the original holes');
 } else {
-  console.log('Hardening migration');
+  console.log('Hardening migrations (08, 09, 10)');
   await apply('sql/08_security_hardening.sql');
   await apply({ sql: readFileSync(resolve(repo, 'sql/08_security_hardening.sql'), 'utf8'), label: 'sql/08_security_hardening.sql (re-run: idempotent)' });
   await apply('sql/09_account_deletion.sql');
   await apply({ sql: readFileSync(resolve(repo, 'sql/09_account_deletion.sql'), 'utf8'), label: 'sql/09_account_deletion.sql (re-run: idempotent)' });
+  await apply('sql/10_realtime.sql');
+  await apply({ sql: readFileSync(resolve(repo, 'sql/10_realtime.sql'), 'utf8'), label: 'sql/10_realtime.sql (re-run: idempotent)' });
 }
 
 console.log('Security checks');

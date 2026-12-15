@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { afterAuthLock } from './authUtils';
 import { resolveReferrerId } from './referral';
+import { PROFILE_SETUP_FAILED, setupError } from './setupError';
 
 export type ProfileInput = {
   email: string;
@@ -37,11 +38,12 @@ async function insertProfileDirect(
       return { ok: true };
     }
     if (error.code === '42501') {
-      const project = supabaseProjectRef();
       return {
         ok: false,
-        message:
-          `Profile insert blocked by RLS on ${project.ref}. The register_user function is also missing. Open ${project.sqlEditorUrl} and run LOGIN_SETUP.md Step A, then the full fix_users_rls_and_register.sql. Wait 30s, restart npm run dev, sign in.`,
+        message: setupError(
+          PROFILE_SETUP_FAILED,
+          `Profile insert blocked by RLS on ${supabaseProjectRef()} — apply fix_users_rls_and_register.sql and 08_security_hardening.sql`,
+        ),
       };
     }
     return { ok: false, message: error.message };
@@ -85,7 +87,7 @@ async function insertProfileEdge(
       ok: false,
       notDeployed,
       message: notDeployed
-        ? 'ensure-profile is not deployed yet (browser CORS/404). Use SQL Query 1 in LOGIN_SETUP.md, or run: npx supabase functions deploy ensure-profile --project-ref YOUR_PROJECT_REF'
+        ? setupError(PROFILE_SETUP_FAILED, 'ensure-profile edge function is not reachable (404/CORS) — deploy it')
         : msg,
     };
   }
@@ -157,7 +159,7 @@ export async function ensureUserProfile(
     return {
       ok: false,
       message:
-        'Account created. Confirm your email, then sign in. Also run 07_auth_onboarding.sql and 08_complete_profile_rpc.sql in Supabase.',
+        'Account created. Confirm your email, then sign in.',
     };
   }
 
@@ -183,11 +185,12 @@ export async function ensureUserProfile(
 
   if (!direct.ok) {
     if (!edge.ok && edge.notDeployed && !rpc.ok && rpc.missing) {
-      const project = supabaseProjectRef();
       return {
         ok: false,
-        message:
-          `Profile setup on ${project.ref}: run fix_users_rls_and_register.sql in SQL Editor, OR deploy ensure-profile: cd linqsync-app && npx supabase functions deploy ensure-profile --project-ref ${project.ref}. See LOGIN_SETUP.md.`,
+        message: setupError(
+          PROFILE_SETUP_FAILED,
+          `No profile path works on ${supabaseProjectRef()}: register_user is missing and ensure-profile is not deployed`,
+        ),
       };
     }
     return { ok: false, message: direct.message };
@@ -195,11 +198,12 @@ export async function ensureUserProfile(
 
   if (!rpc.ok) {
     if (rpc.missing) {
-      const project = supabaseProjectRef();
       return {
         ok: false,
-        message:
-          `Database setup is incomplete on ${project.ref}. Open ${project.sqlEditorUrl} and run fix_users_rls_and_register.sql (see LOGIN_SETUP.md). Wait 30 seconds, restart npm run dev, then sign in.`,
+        message: setupError(
+          PROFILE_SETUP_FAILED,
+          `register_user is missing on ${supabaseProjectRef()} — run fix_users_rls_and_register.sql`,
+        ),
       };
     }
     return { ok: false, message: rpc.message };
@@ -211,18 +215,12 @@ export async function ensureUserProfile(
   };
 }
 
-function supabaseProjectRef(): { ref: string; sqlEditorUrl: string } {
+function supabaseProjectRef(): string {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  if (!url) {
-    return { ref: 'your Supabase project', sqlEditorUrl: 'Supabase → SQL Editor' };
-  }
+  if (!url) return 'the Supabase project';
   try {
-    const ref = new URL(url).hostname.split('.')[0] ?? url;
-    return {
-      ref,
-      sqlEditorUrl: `https://supabase.com/dashboard/project/${ref}/sql/new`,
-    };
+    return new URL(url).hostname.split('.')[0] ?? url;
   } catch {
-    return { ref: url, sqlEditorUrl: 'Supabase → SQL Editor' };
+    return url;
   }
 }

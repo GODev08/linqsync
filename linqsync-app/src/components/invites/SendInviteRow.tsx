@@ -2,7 +2,6 @@ import type { FormEvent } from 'react';
 import { Send } from 'lucide-react';
 import { USER_ROLES } from '../../lib/constants';
 import { PHONE_INPUT_HINT } from '../../lib/international';
-import { getRoleLabel } from '../../lib/utils';
 
 type SendInviteRowProps = {
   contact: string;
@@ -122,9 +121,4 @@ export function SendInviteRow({
       <p className="text-xs text-gray-500 mt-2 hidden sm:block">{PHONE_INPUT_HINT}</p>
     </form>
   );
-}
-
-/** Display role from enum value or free text */
-export function formatInvitedRole(role: string): string {
-  return getRoleLabel(role) !== role ? getRoleLabel(role) : role;
 }

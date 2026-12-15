@@ -1,6 +1,6 @@
 -- =============================================================================
 --  LinqSync — security regression checks for 08_security_hardening.sql
---  and 09_account_deletion.sql
+--  09_account_deletion.sql and 10_realtime.sql
 -- =============================================================================
 --  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
 --  normal app flows still work. Requests are simulated exactly like PostgREST
@@ -10,8 +10,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 74/74 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 74 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 75/75 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 75 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -433,6 +433,10 @@ BEGIN
                    AND has_table_privilege('service_role', c.oid, 'DELETE'))
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'r'$q$);
+  PERFORM pg_temp.sc_assert('Realtime publishes messages and notifications (10_realtime.sql)',
+    $q$SELECT count(*) = 2 FROM pg_publication_tables
+       WHERE pubname = 'supabase_realtime' AND schemaname = 'public'
+         AND tablename IN ('messages', 'notifications')$q$);
   PERFORM pg_temp.sc_assert('Every table the API roles can reach has RLS enabled',
     $q$SELECT NOT EXISTS (
        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

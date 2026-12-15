@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { clearReferrerCode, readReferrerCode } from './referralStorage';
+import { PROFILE_SETUP_FAILED, setupError } from './setupError';
 
 /** Create public.users row from auth session if missing (service role via ensure-profile). */
 export async function ensureProfileIfMissing(): Promise<{ ok: boolean; error?: string }> {
@@ -38,7 +39,7 @@ export async function ensureProfileIfMissing(): Promise<{ ok: boolean; error?: s
     return {
       ok: false,
       error: /not found|failed to send/i.test(msg)
-        ? 'Profile missing — deploy ensure-profile on Supabase or run fix_users_rls_and_register.sql'
+        ? setupError(PROFILE_SETUP_FAILED, 'ensure-profile edge function is not reachable — deploy it')
         : msg,
     };
   }

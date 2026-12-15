@@ -11,7 +11,6 @@ if (!supabaseUrl || !supabaseAnonKey) {
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,

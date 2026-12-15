@@ -5,8 +5,7 @@ import type { Notification } from '../types/database';
 
 export function useNotifications() {
   const { user } = useAuthStore();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -44,16 +43,14 @@ export function useNotifications() {
   }, [user]);
 
   const markAsRead = async (id: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await supabase.from('notifications').update({ is_read: true } as any).eq('id', id);
+    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
     setUnreadCount((prev) => Math.max(0, prev - 1));
   };
 
   const markAllAsRead = async () => {
     if (!user) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await supabase.from('notifications').update({ is_read: true } as any).eq('user_id', user.id);
+    await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id);
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     setUnreadCount(0);
   };

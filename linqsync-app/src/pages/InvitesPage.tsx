@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import type { Invite, Project } from '../types/database';
-import { SendInviteRow, formatInvitedRole } from '../components/invites/SendInviteRow';
+import { SendInviteRow } from '../components/invites/SendInviteRow';
 import { InviteStatusBadge } from '../components/invites/InviteStatusBadge';
 import {
   formatInviteRecipient,
@@ -14,7 +14,7 @@ import {
 import { Spinner } from '../components/ui/Spinner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Mail } from 'lucide-react';
-import { formatDate } from '../lib/utils';
+import { formatDate, formatInvitedRole } from '../lib/utils';
 
 type InviteRow = Invite & {
   project: Pick<Project, 'id' | 'title'> | null;

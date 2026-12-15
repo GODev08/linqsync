@@ -6,7 +6,9 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // supabase/functions is Deno code (remote imports, Deno globals): it is
+  // type-checked and unit-tested separately (see .github/workflows/ci.yml).
+  globalIgnores(['dist', 'supabase/functions/**']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -17,6 +19,14 @@ export default defineConfig([
     ],
     languageOptions: {
       globals: globals.browser,
+    },
+    rules: {
+      // React Compiler readiness rules from eslint-plugin-react-hooks v7. The app
+      // does not use the React Compiler; these flag render-performance patterns
+      // (setState in data-loading effects), not bugs. Kept visible as warnings
+      // until those effects are refactored.
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/preserve-manual-memoization': 'warn',
     },
   },
 ])

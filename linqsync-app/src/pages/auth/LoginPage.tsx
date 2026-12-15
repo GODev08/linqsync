@@ -8,6 +8,7 @@ import { supabase } from '../../lib/supabase';
 import { formatAuthError, withAuthTimeout } from '../../lib/authErrors';
 import { afterAuthLock } from '../../lib/authUtils';
 import { registerUserInDatabase } from '../../lib/registerUser';
+import { PROFILE_SETUP_FAILED, setupError } from '../../lib/setupError';
 import { useAuthStore } from '../../store/authStore';
 
 export function LoginPage() {
@@ -62,7 +63,10 @@ export function LoginPage() {
 
       if (!useAuthStore.getState().user) {
         toast.error(
-          'Signed in but profile is missing. Run fix_users_rls_and_register.sql in Supabase SQL Editor, wait 30 seconds, then sign in again.',
+          setupError(
+            PROFILE_SETUP_FAILED,
+            'Signed in but no public.users row — check the on_auth_user_created trigger and the ensure-profile function',
+          ),
         );
         await supabase.auth.signOut();
         return;

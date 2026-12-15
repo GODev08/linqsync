@@ -27,7 +27,6 @@ export async function submitBid(params: {
     return { ok: false, error: 'Proposal is required.' };
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await supabase
     .from('bids')
     .insert({
@@ -36,7 +35,7 @@ export async function submitBid(params: {
       amount: params.amount,
       proposal,
       status: 'submitted',
-    } as any)
+    })
     .select()
     .single();
 
@@ -50,14 +49,13 @@ export async function updateBidStatus(
   bidId: string,
   status: BidStatus,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await supabase
     .from('bids')
     .update({
       status,
       reviewed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-    } as any)
+    })
     .eq('id', bidId);
 
   if (error) return { ok: false, error: error.message };
