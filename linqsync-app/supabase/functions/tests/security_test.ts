@@ -3,6 +3,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { decideTier2Activation, isActivatableCheckout, TIER_2_PRODUCT } from '../_shared/tier2Stripe.ts';
 import { resolveAppOrigin, safeReturnPath } from '../_shared/appOrigin.ts';
+import { createCheckoutSession } from '../_shared/stripeCheckout.ts';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -85,4 +86,50 @@ Deno.test('Redirects: return paths stay inside the app', () => {
   assertEquals(safeReturnPath('https://evil.example', '/billing'), '/billing');
   assertEquals(safeReturnPath('/billing?next=https://evil.example', '/billing'), '/billing');
   assertEquals(safeReturnPath(undefined, '/billing'), '/billing');
+});
+
+// Fake Stripe client that records every checkout.sessions.create call.
+function fakeStripe(failWith?: (params: Record<string, unknown>) => unknown) {
+  const calls: Record<string, unknown>[] = [];
+  const stripe = {
+    checkout: {
+      sessions: {
+        create: (params: Record<string, unknown>) => {
+          calls.push(params);
+          const err = failWith?.(params);
+          return err ? Promise.reject(err) : Promise.resolve({ id: 'cs_test_1', url: 'https://checkout.stripe.com/x' });
+        },
+      },
+    },
+  };
+  return { stripe, calls };
+}
+
+Deno.test('Checkout: every session opts out of Managed Payments (setup mode needs it)', async () => {
+  const { stripe, calls } = fakeStripe();
+  const session = await createCheckoutSession(stripe, { mode: 'setup', payment_method_types: ['card'] });
+  assertEquals(session.id, 'cs_test_1');
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0], { mode: 'setup', payment_method_types: ['card'], managed_payments: { enabled: false } });
+});
+
+Deno.test('Checkout: accounts without Managed Payments get the plain request', async () => {
+  const { stripe, calls } = fakeStripe((p) =>
+    'managed_payments' in p ? { code: 'parameter_unknown', param: 'managed_payments' } : undefined);
+  const session = await createCheckoutSession(stripe, { mode: 'payment' });
+  assertEquals(session.id, 'cs_test_1');
+  assertEquals(calls.length, 2);
+  assertEquals(calls[1], { mode: 'payment' });
+});
+
+Deno.test('Checkout: other Stripe errors are not retried', async () => {
+  const { stripe, calls } = fakeStripe(() => ({ code: 'resource_missing', param: 'customer' }));
+  let threw = false;
+  try {
+    await createCheckoutSession(stripe, { mode: 'payment', customer: 'cus_gone' });
+  } catch (err) {
+    threw = (err as { code?: string }).code === 'resource_missing';
+  }
+  assert(threw);
+  assertEquals(calls.length, 1);
 });

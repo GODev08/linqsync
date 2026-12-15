@@ -5,6 +5,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { ensureStripeCustomer, createCheckoutSessionWithCustomerRetry } from '../_shared/stripeBilling.ts';
 import { resolveAppOrigin, safeReturnPath } from '../_shared/appOrigin.ts';
 import { TIER_2_PRODUCT } from '../_shared/tier2Stripe.ts';
+import { createCheckoutSession } from '../_shared/stripeCheckout.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -98,7 +99,7 @@ serve(async (req: Request) => {
       email,
       customerId,
       (resolvedCustomerId) =>
-        stripe.checkout.sessions.create({
+        createCheckoutSession(stripe, {
           mode: 'payment',
           customer: resolvedCustomerId,
           line_items: [

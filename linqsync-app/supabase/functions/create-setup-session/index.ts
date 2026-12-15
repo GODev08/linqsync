@@ -8,6 +8,7 @@ import {
   syncCardOnFileFromStripe,
 } from '../_shared/stripeBilling.ts';
 import { resolveAppOrigin } from '../_shared/appOrigin.ts';
+import { createCheckoutSession } from '../_shared/stripeCheckout.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -97,7 +98,7 @@ serve(async (req: Request) => {
       email,
       synced.stripeCustomerId,
       (resolvedCustomerId) =>
-        stripe.checkout.sessions.create({
+        createCheckoutSession(stripe, {
           mode: 'setup',
           customer: resolvedCustomerId,
           payment_method_types: ['card'],

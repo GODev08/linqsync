@@ -79,6 +79,8 @@ if (baseline) {
   console.log('Hardening migration');
   await apply('sql/08_security_hardening.sql');
   await apply({ sql: readFileSync(resolve(repo, 'sql/08_security_hardening.sql'), 'utf8'), label: 'sql/08_security_hardening.sql (re-run: idempotent)' });
+  await apply('sql/09_account_deletion.sql');
+  await apply({ sql: readFileSync(resolve(repo, 'sql/09_account_deletion.sql'), 'utf8'), label: 'sql/09_account_deletion.sql (re-run: idempotent)' });
 }
 
 console.log('Security checks');

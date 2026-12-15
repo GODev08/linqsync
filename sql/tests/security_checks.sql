@@ -1,5 +1,6 @@
 -- =============================================================================
 --  LinqSync — security regression checks for 08_security_hardening.sql
+--  and 09_account_deletion.sql
 -- =============================================================================
 --  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
 --  normal app flows still work. Requests are simulated exactly like PostgREST
@@ -9,8 +10,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 69/69 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 69 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 74/74 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 74 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -439,6 +440,56 @@ BEGIN
          AND (has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
               OR has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE')))$q$);
 END $checks$;
+
+
+-- ── Account deletion (09_account_deletion.sql) — runs last: deletes sc-owner ──
+DO $deletion$
+DECLARE
+  d     text := '@security-check.invalid';
+  str   text := 'sc-stranger@security-check.invalid';
+  v_old uuid;
+BEGIN
+  PERFORM pg_temp.sc_blocked('Member calls retire_member_profile', str,
+    format($q$SELECT public.retire_member_profile(%L)$q$, pg_temp.sc_id('referrer')));
+
+  -- A brand-new account with no history: profile and card disappear.
+  PERFORM pg_temp.sc_as(NULL);
+  INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role)
+  VALUES (gen_random_uuid(), 'sc-leaver' || d, '{"full_name":"SC leaver"}', 'authenticated', 'authenticated');
+  INSERT INTO pg_temp._sc_ids SELECT 'leaver', id FROM public.users WHERE email = 'sc-leaver' || d;
+  DELETE FROM auth.users WHERE email = 'sc-leaver' || d;
+  PERFORM pg_temp.sc_assert('OK deleting a new account removes its profile and card',
+    format($q$SELECT %L::uuid IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM public.users WHERE id = %L)
+                 AND NOT EXISTS (SELECT 1 FROM public.professional_cards WHERE user_id = %L)$q$,
+           pg_temp.sc_id('leaver'), pg_temp.sc_id('leaver'), pg_temp.sc_id('leaver')));
+
+  -- An account other records depend on (sc-owner owns projects and claims).
+  v_old := pg_temp.sc_id('owner');
+  DELETE FROM auth.users WHERE email = 'sc-owner' || d;
+  PERFORM pg_temp.sc_assert('OK deleting an account with history keeps its records but retires it',
+    format($q$SELECT EXISTS (SELECT 1 FROM public.users
+                              WHERE id = %1$L AND NOT is_active AND email LIKE 'deleted-%%@deleted.invalid')
+                 AND EXISTS (SELECT 1 FROM public.projects WHERE owner_id = %1$L)
+                 AND EXISTS (SELECT 1 FROM public.commission_claims WHERE owner_id = %1$L)$q$, v_old));
+  PERFORM pg_temp.sc_value('Deleted account disappears from public profiles and cards', 'anon',
+    format($q$SELECT ((SELECT count(*) FROM public.public_profiles WHERE id = %1$L)
+                     + (SELECT count(*) FROM public.professional_cards WHERE user_id = %1$L))::text$q$, v_old),
+    '0');
+
+  -- The freed email can sign up again and gets a fresh, active profile.
+  PERFORM pg_temp.sc_as(NULL);
+  BEGIN
+    INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role)
+    VALUES (gen_random_uuid(), 'sc-owner' || d, '{"full_name":"SC owner again"}', 'authenticated', 'authenticated');
+    PERFORM pg_temp.sc_assert('OK the email of a deleted account can sign up again',
+      format($q$SELECT EXISTS (SELECT 1 FROM public.users
+                                WHERE email = 'sc-owner@security-check.invalid' AND is_active AND id <> %L)$q$, v_old));
+  EXCEPTION WHEN OTHERS THEN   -- before 09: the old profile still holds the email
+    PERFORM pg_temp.sc_as(NULL);
+    PERFORM pg_temp.sc_record('OK the email of a deleted account can sign up again', false, 'ERROR: ' || SQLERRM);
+  END;
+END $deletion$;
 
 
 -- ── Report (always rolls back) ───────────────────────────────────────────────
