@@ -74,16 +74,22 @@ serve(async (req: Request) => {
       description, roles_needed, status, bid_deadline,
       share_enabled, response_form_enabled, brief_view_count,
       owner_id, attachments,
-      users!inner (
+      owner:users!projects_owner_id_fkey (
         full_name, role, specialty, firm_name, avatar_url, linqsync_handle
       )
     `,
     )
+    // projects has two foreign keys to users (owner_id, fee_agreement_user_id),
+    // so the embed must name the constraint or PostgREST rejects it (PGRST201).
     .eq('share_token', token)
     .eq('share_enabled', true)
-    .single();
+    .maybeSingle();
 
-  if (projErr || !project) {
+  if (projErr) {
+    console.error('[handle-brief-view] project query failed:', projErr);
+    return json({ error: 'Could not load this brief. Please try again.' }, 500);
+  }
+  if (!project) {
     return json({ error: 'Project brief not found or sharing is disabled' }, 404);
   }
 
@@ -117,7 +123,7 @@ serve(async (req: Request) => {
     .eq('is_active', true)
     .maybeSingle();
 
-  const ownerRel = (project as unknown as { users?: Record<string, unknown> | Record<string, unknown>[] }).users;
+  const ownerRel = (project as unknown as { owner?: Record<string, unknown> | Record<string, unknown>[] }).owner;
   const owner = Array.isArray(ownerRel) ? ownerRel[0] : ownerRel;
 
   return json({

@@ -30,10 +30,13 @@ Stripe ── webhook ──▶ stripe-webhook
 
 | Feature | Status |
 |---|---|
-| Cards, briefs, invites, bids, messaging, discover | Live |
+| Cards, briefs, messaging (live), professional directory | Live |
 | Guest brief views and responses | Live (database-backed rate limits) |
 | Tier 2 checkout, card on file | Live (Stripe test mode) |
-| Commission claims | Database rules and charge function done; **no screens yet** |
+| Invites | Sent and tracked; invitees reach the brief by its link. **No in-app "accept invite" screen yet** |
+| Bids and open commissions | Screens work, but briefs are created invite-only and **no screen can open a brief for bids yet** (project Settings is a placeholder) |
+| Commission sharing and claims | "Share" copies the plain brief link (tracked referral links not wired); claims have database rules and a charge function but **no screens yet** |
+| Commission payouts | Need Stripe Connect enabled on the Stripe account |
 | Multi-level referral payouts | **Not active**; shown as "Coming soon" |
 | Invite and publish emails | Need Resend configured; skipped otherwise |
 

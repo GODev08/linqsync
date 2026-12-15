@@ -140,9 +140,15 @@ export function EarningsPage() {
       </div>
 
       <section className="mb-8">
-        <h2 className="text-lg font-bold text-gray-900 mb-1">Per-level earnings</h2>
+        <div className="flex flex-wrap items-center gap-2 mb-1">
+          <h2 className="text-lg font-bold text-gray-900">Per-level earnings</h2>
+          <span className="inline-flex items-center rounded-full bg-brand-orange/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-brand-orange">
+            Coming soon
+          </span>
+        </div>
         <p className="text-sm text-gray-600 mb-4">
-          Commission rates and lifetime totals for each MLM level in your downline.
+          Multi-level referral earnings are not live yet. The rates below are planned and may change before launch;
+          your recruits are already tracked.
         </p>
         <LevelEarningsPanel
           rates={dashboard.rates}

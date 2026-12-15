@@ -86,7 +86,14 @@ export function useMessageThread({ userId, partnerId, projectId = null, enabled 
         });
 
         if (msg.recipient_id === userId) {
-          void supabase.from('messages').update({ is_read: true }).eq('id', msg.id);
+          // Supabase query builders are lazy: only .then()/await sends the request.
+          void supabase
+            .from('messages')
+            .update({ is_read: true })
+            .eq('id', msg.id)
+            .then(({ error: readError }) => {
+              if (readError) console.warn('[messages] could not mark as read:', readError.message);
+            });
         }
       })
       .subscribe();
