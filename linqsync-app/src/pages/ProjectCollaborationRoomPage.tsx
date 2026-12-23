@@ -22,6 +22,8 @@ import { MessageThread } from '../components/messaging/MessageThread';
 import { messagesThreadPath } from '../lib/messaging';
 import { BriefAttachmentsList } from '../components/brief/BriefAttachmentsList';
 import { documentsChunkAttachmentPaths } from '../lib/projectAttachments';
+import { ProjectSettingsModal } from '../components/collaboration/ProjectSettingsModal';
+import { visibilityLabel } from '../lib/projectSettings';
 
 type Chunk = {
   id: string;
@@ -63,6 +65,7 @@ export function ProjectCollaborationRoomPage() {
 
   const [loading, setLoading] = useState(true);
   const [project, setProject] = useState<Project | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [bids, setBids] = useState<BidRow[]>([]);
   const [guestResponses, setGuestResponses] = useState<GuestResponse[]>([]);
@@ -293,6 +296,9 @@ export function ProjectCollaborationRoomPage() {
                     💸 {formatUsdFromCents(comm.referrer)} commission active
                   </span>
                 )}
+                <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-white/10 text-white/80">
+                  {visibilityLabel(project.visibility)}
+                </span>
                 <span className="text-[0.7rem] font-semibold rounded px-2 py-0.5 bg-orange-500/25 text-[#E87A3C]">
                   {bids.length} bidders in pipeline
                 </span>
@@ -304,7 +310,7 @@ export function ProjectCollaborationRoomPage() {
               </button>
               <button
                 type="button"
-                onClick={() => toast('Project settings coming in a future update')}
+                onClick={() => setSettingsOpen(true)}
                 className="text-xs font-semibold px-3 py-2 rounded-lg bg-brand-orange text-white"
               >
                 Settings
@@ -633,6 +639,19 @@ export function ProjectCollaborationRoomPage() {
           </div>
         </aside>
       </div>
+
+      {settingsOpen && (
+        <ProjectSettingsModal
+          projectId={project.id}
+          visibility={project.visibility}
+          hasBids={bids.length > 0}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={(visibility) => {
+            setProject({ ...project, visibility });
+            setSettingsOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -34,7 +34,7 @@ Stripe ── webhook ──▶ stripe-webhook
 | Guest brief views and responses | Live (database-backed rate limits) |
 | Tier 2 checkout, card on file | Live (Stripe test mode) |
 | Invites | Sent and tracked; invitees reach the brief by its link. **No in-app "accept invite" screen yet** |
-| Bids and open commissions | Screens work, but briefs are created invite-only and **no screen can open a brief for bids yet** (project Settings is a placeholder) |
+| Bids and open commissions | Live. Briefs start invite-only; owners open them for bids in the collaboration room → **Settings** |
 | Commission sharing and claims | "Share" copies the plain brief link (tracked referral links not wired); claims have database rules and a charge function but **no screens yet** |
 | Commission payouts | Need Stripe Connect enabled on the Stripe account |
 | Multi-level referral payouts | **Not active**; shown as "Coming soon" |
@@ -79,7 +79,7 @@ docs/SECURITY_AUDIT.md          security findings, fixes and tests
 | Lint and build | `cd linqsync-app && npm run lint && npm run build` |
 | Edge functions: type-check | `cd linqsync-app && npx tsc -p supabase/functions/tsconfig.json` |
 | Edge functions: unit tests | `cd linqsync-app && deno test --allow-env supabase/functions/tests/` |
-| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 75/75` |
+| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 78/78` |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of these on every push and pull request.
 

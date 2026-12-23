@@ -20,7 +20,7 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 
 **Result**
 - Seven primary findings (F1–F7, three critical) and 12 related weaknesses were fixed.
-- Coverage: **75 database checks** (`sql/tests/security_checks.sql`) and **12 edge-function unit tests**.
+- Coverage: **78 database checks** (`sql/tests/security_checks.sql`) and **12 edge-function unit tests**.
 - Run against the original schema (`npm test -- --baseline`), the checks fail as expected, showing each hole was real.
 - Fixes are deployed to production; all checks pass there (2026-12-14).
 - CI runs all of it on every push.
@@ -37,7 +37,7 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 
 ```bash
 # Database: full schema + 08/09/10 in an in-process Postgres 17 (no Docker, no account)
-cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 75/75
+cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 78/78
 npm test -- --baseline                                     # same checks on the original schema → they fail
 
 # Edge-function logic
@@ -194,6 +194,7 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
 | R3 | `public.users` has no foreign key to `auth.users`. Deleting an account left its profile active and public, and its email could never sign up again. | `09_account_deletion.sql`: delete the profile when nothing refers to it; otherwise deactivate it, remove the public card and free the email. Deleting an account never fails. 5 checks; verified through the Auth admin API. |
 | R4 | Vercel variables lacked the `VITE_` prefix, so the production bundle had no Supabase URL and crashed on load (blank page). | `VITE_*` variables set; diagnosis documented in `VERCEL_DEPLOY.md`. |
 | R5 | Realtime wasn't enabled for any table, so messages and notifications only updated on reload. | `10_realtime.sql` publishes `messages` and `notifications` only. Realtime applies their RLS to each subscriber. |
+| R6 | Found by the end-to-end test on production: every shared brief link showed "Brief not found". Moving public briefs to the `handle-brief-view` function (F7) exposed an ambiguous owner lookup (`projects` has two foreign keys to `users`), which the API rejects. | The function names the foreign key (`users!projects_owner_id_fkey`) and reports real query errors as 500 instead of "not found". Verified on production. |
 
 ## Open items
 

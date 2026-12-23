@@ -10,8 +10,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 75/75 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 75 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 78/78 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 78 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -409,6 +409,14 @@ BEGIN
     $q$SELECT count(*)::text FROM public.tier_2_payments WHERE stripe_checkout_session_id = 'cs_test_sc_0001'$q$, '0');
   PERFORM pg_temp.sc_blocked('Anon inserts guest response directly', 'anon',
     format($q$INSERT INTO public.guest_responses (project_id, message) VALUES (%L, 'spam')$q$, P));
+
+  -- Brief visibility (collaboration room → Settings): owner only.
+  PERFORM pg_temp.sc_blocked('Member opens another''s brief for bids', str,
+    format($q$UPDATE public.projects SET visibility = 'open_bids' WHERE id = %L$q$, P3));
+  PERFORM pg_temp.sc_value('OK owner opens own brief for bids', own,
+    format($q$WITH x AS (UPDATE public.projects SET visibility = 'open_bids' WHERE id = %L RETURNING visibility) SELECT visibility::text FROM x$q$, P3), 'open_bids');
+  PERFORM pg_temp.sc_value('OK owner makes the brief invite-only again', own,
+    format($q$WITH x AS (UPDATE public.projects SET visibility = 'invite_only' WHERE id = %L RETURNING visibility) SELECT visibility::text FROM x$q$, P3), 'invite_only');
 
   -- Structural checks
   PERFORM pg_temp.sc_assert('Every SECURITY DEFINER function pins search_path',
