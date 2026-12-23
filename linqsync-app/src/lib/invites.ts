@@ -8,11 +8,6 @@ export function isInviteEmail(contact: string): boolean {
   return isValidEmail(contact);
 }
 
-export async function resolveRecipientIdByEmail(email: string): Promise<string | null> {
-  const { data } = await supabase.from('users').select('id').eq('email', email).maybeSingle();
-  return data?.id ?? null;
-}
-
 export type SendProjectInviteResult = {
   error: Error | null;
   inviteId?: string;
@@ -31,18 +26,13 @@ export async function sendProjectInvite(params: {
 }): Promise<SendProjectInviteResult> {
   const contact = params.contact.trim();
   const isEmail = isInviteEmail(contact);
-  let recipientId: string | null = null;
 
-  if (isEmail) {
-    recipientId = await resolveRecipientIdByEmail(contact);
-  }
-
+  // recipient_id is matched from the email inside the database (set_invite_recipient).
   const { data, error } = await supabase
     .from('invites')
     .insert({
       project_id: params.projectId,
       sender_id: params.senderId,
-      recipient_id: recipientId,
       email: contact,
       role: params.role,
       message: params.message ?? null,
@@ -125,11 +115,10 @@ export async function sendProjectInvite(params: {
 
 export function formatInviteRecipient(invite: {
   email: string | null;
-  recipient?: { full_name?: string; email?: string } | null;
+  recipient?: { full_name?: string } | null;
 }): string {
   if (invite.recipient?.full_name) {
-    const email = invite.recipient.email;
-    return email ? `${invite.recipient.full_name} (${email})` : invite.recipient.full_name;
+    return invite.email ? `${invite.recipient.full_name} (${invite.email})` : invite.recipient.full_name;
   }
   return invite.email ?? '—';
 }

@@ -31,7 +31,7 @@ export async function loadEarningsDashboard(userId: string): Promise<EarningsDas
       supabase.from('referral_commission_rates').select('*').order('level'),
       supabase
         .from('referral_earnings')
-        .select('*, subscriber:subscriber_id(full_name, email)')
+        .select('*, subscriber:public_profiles!referral_earnings_subscriber_id_fkey(full_name)')
         .eq('earner_id', userId)
         .order('earned_at', { ascending: false })
         .limit(100),

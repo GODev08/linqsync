@@ -1,6 +1,6 @@
 -- =============================================================================
 --  LinqSync — security regression checks for 08_security_hardening.sql
---  09_account_deletion.sql and 10_realtime.sql
+--  09_account_deletion.sql, 10_realtime.sql and 11_member_privacy.sql
 -- =============================================================================
 --  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
 --  normal app flows still work. Requests are simulated exactly like PostgREST
@@ -10,8 +10,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 78/78 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 78 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 87/87 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 87 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -417,6 +417,29 @@ BEGIN
     format($q$WITH x AS (UPDATE public.projects SET visibility = 'open_bids' WHERE id = %L RETURNING visibility) SELECT visibility::text FROM x$q$, P3), 'open_bids');
   PERFORM pg_temp.sc_value('OK owner makes the brief invite-only again', own,
     format($q$WITH x AS (UPDATE public.projects SET visibility = 'invite_only' WHERE id = %L RETURNING visibility) SELECT visibility::text FROM x$q$, P3), 'invite_only');
+
+  -- F8 — members' private data (11_member_privacy.sql)
+  PERFORM pg_temp.sc_value('F8 member cannot read any other member''s users row', str,
+    format($q$SELECT count(*)::text FROM public.users WHERE id <> %L$q$, u_str), '0');
+  PERFORM pg_temp.sc_value('OK member reads own full row', str,
+    format($q$SELECT email FROM public.users WHERE id = %L$q$, u_str), str);
+  PERFORM pg_temp.sc_value('OK member finds other members in public_profiles', str,
+    format($q$SELECT full_name FROM public.public_profiles WHERE id = %L$q$, u_owner), 'SC owner');
+  PERFORM pg_temp.sc_value('OK owner sees own recruit in the referral tree', own,
+    format($q$SELECT member_name FROM public.referral_tree WHERE member_id = %L AND level = 1$q$, u_ref), 'SC referrer');
+  PERFORM pg_temp.sc_value('F8 member cannot read another member''s referral tree', str,
+    format($q$SELECT count(*)::text FROM public.referral_tree WHERE earner_id <> %L$q$, u_str), '0');
+  PERFORM pg_temp.sc_value('OK invite to a member''s email is linked to that member', own,
+    format($q$WITH x AS (INSERT INTO public.invites (project_id, sender_id, email, role) VALUES (%L, %L, ' SC-Referrer@security-check.invalid', 'surveyor') RETURNING recipient_id) SELECT recipient_id::text FROM x$q$, P2, u_owner), u_ref::text);
+  PERFORM pg_temp.sc_value('F8 sender cannot point an invite at another member', own,
+    format($q$WITH x AS (INSERT INTO public.invites (project_id, sender_id, recipient_id, email, role) VALUES (%L, %L, %L, 'nobody@example.com', 'surveyor') RETURNING recipient_id) SELECT coalesce(recipient_id::text, 'none') FROM x$q$, P2, u_owner, u_str), 'none');
+  PERFORM pg_temp.sc_as(NULL);
+  UPDATE public.projects SET attachments = ARRAY[(SELECT auth_id::text FROM public.users WHERE id = u_owner) || '/plan.pdf'] WHERE id = P2;
+  INSERT INTO public.project_members (project_id, user_id, role, status) VALUES (P2, u_ref, 'architect', 'accepted') ON CONFLICT DO NOTHING;
+  PERFORM pg_temp.sc_value('OK accepted project member can open the owner''s attachment', ref,
+    format($q$SELECT public.can_read_project_attachment(p.attachments[1])::text FROM public.projects p WHERE p.id = %L$q$, P2), 'true');
+  PERFORM pg_temp.sc_value('F8 non-member cannot open the owner''s attachment', str,
+    format($q$SELECT public.can_read_project_attachment(%L)::text$q$, (SELECT attachments[1] FROM public.projects WHERE id = P2)), 'false');
 
   -- Structural checks
   PERFORM pg_temp.sc_assert('Every SECURITY DEFINER function pins search_path',

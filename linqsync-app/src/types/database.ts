@@ -55,7 +55,7 @@ export interface User {
   updated_at: string;
 }
 
-/** Row of the public_profiles view — the only member data anonymous pages can read. */
+/** Row of the public_profiles view — the only data of other members anyone can read (users is own-row only). */
 export type PublicProfile = Pick<
   User,
   | 'id'
@@ -234,7 +234,7 @@ export interface ReferralEarning {
   status: PayoutStatus;
   payout_id: string | null;
   earned_at: string;
-  subscriber?: User;
+  subscriber?: Pick<PublicProfile, 'full_name'> | null;
 }
 
 export interface ReferralTreeNode {

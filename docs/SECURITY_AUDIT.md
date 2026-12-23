@@ -19,8 +19,8 @@ The review covered:
 The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `authenticated`, plus a forged JWT claim.
 
 **Result**
-- Seven primary findings (F1–F7, three critical) and 12 related weaknesses were fixed.
-- Coverage: **78 database checks** (`sql/tests/security_checks.sql`) and **12 edge-function unit tests**.
+- Eight primary findings (F1–F8, three critical) and 12 related weaknesses were fixed.
+- Coverage: **87 database checks** (`sql/tests/security_checks.sql`) and **12 edge-function unit tests**.
 - Run against the original schema (`npm test -- --baseline`), the checks fail as expected, showing each hole was real.
 - Fixes are deployed to production; all checks pass there (2026-12-14).
 - CI runs all of it on every push.
@@ -30,14 +30,15 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 | `sql/08_security_hardening.sql` | One idempotent, transactional migration for all database findings |
 | `sql/09_account_deletion.sql` | Deleted accounts no longer leave a public profile behind |
 | `sql/10_realtime.sql` | Realtime limited to the two tables the app uses |
+| `sql/11_member_privacy.sql` | Members read only their own `users` row |
 | `linqsync-app/supabase/functions/` | Edge-function fixes (`_shared/tier2Stripe.ts`, `tier2Activation.ts`, `appOrigin.ts`, `stripeCheckout.ts`) |
 | `linqsync-app/src/` | Public pages read a safe view; no fabricated data |
 
 ### Verify it yourself
 
 ```bash
-# Database: full schema + 08/09/10 in an in-process Postgres 17 (no Docker, no account)
-cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 78/78
+# Database: full schema + 08–11 in an in-process Postgres 17 (no Docker, no account)
+cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 87/87
 npm test -- --baseline                                     # same checks on the original schema → they fail
 
 # Edge-function logic
@@ -59,6 +60,7 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
 | F5 | High | Repeated or parallel calls could charge a project owner's card more than once | `charge-commission-claim` |
 | F6 | High | Anyone could join any project, redirect invites, accept their own bid or fake "authority verified" | 08 §5 |
 | F7 | High | Anonymous visitors could read every member's email and the referral tree | 08 §3, §8 |
+| F8 | High | Any signed-in member could read every member's email, Stripe payout account id and referral code | `11_member_privacy.sql` |
 
 ### F1 — Self-granted Tier 2 and identity changes (critical)
 
@@ -152,6 +154,17 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
   - The frontend's public card, referral landing and brief pages were moved to the view. Briefs load through the `handle-brief-view` edge function.
 - **Tests:** "F7 anon reads member emails", "F7 anon reads referral tree", "F7 public_profiles exposes no email or billing columns", "Referral and analytics views run as the caller", plus anonymous reads of public profiles and open briefs still working.
 
+### F8 — Signed-in members could read other members' private data (high)
+
+- **Impact:** any signed-in member could read the full `users` row of every active member: email, Stripe payout account id, referral code and membership. A free account was enough to collect every email address. Any member could also read everyone's referral tree.
+- **Cause:** the directory needed names, and row-level security filters rows, not columns, so the whole row was readable.
+- **Fix:**
+  - Members can read only their own `users` row. Everyone else is visible through `public_profiles` (the safe columns listed under F7), and every screen now uses that view.
+  - Invites match the recipient by email in a database trigger. It is deliberately not a callable lookup, which would let anyone test whether an address has an account. The client can no longer point an invite at an arbitrary member.
+  - The referral tree returns only the caller's own recruits.
+  - Project members open the owner's attachments through `can_read_project_attachment()`, with the same rule as before.
+- **Tests:** 9 checks (F8 and the matching OK flows). The local runner also re-runs every earlier migration after 11, to prove none of them reopens the exposure. A browser test on the production backend confirmed that no screen requests another member's row.
+
 ---
 
 ## Additional hardening
@@ -198,7 +211,6 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
 
 ## Open items
 
-- **Members can read other members' full profiles.** Signed-in members can still read every column of other active members, **email included** (about 13 places in the app read other users' rows directly). Next step: move those reads to safe columns or the `public_profiles` view, then restrict `authenticated` column access.
 - **F5 has no automated concurrency test**, and `charge-commission-claim` is not yet connected to any screen. Run a parallel-call test in Stripe test mode before enabling claim charging.
 - **Multi-level (5-level) referral payouts are not active.** The payout batch functions are server-only and unscheduled. The `/join` page labels the rate table "Coming soon".
 - **Live Stripe account:** check whether Managed Payments is also on by default there (R2). The opt-out handles it either way, but it's a business decision.

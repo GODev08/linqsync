@@ -336,16 +336,12 @@ CREATE POLICY "users_insert_own"
 -- Anonymous visitors lose all access to the users table ...
 REVOKE ALL ON TABLE public.users FROM anon;
 
--- ... and the directory read is limited to signed-in members.
--- (Follow-up, not in this pass: narrow the columns authenticated users can
---  read once the app's ~13 cross-user reads use safe columns only.)
+-- ... and signed-in members read only their own row (policy users_read_own).
+-- This file used to re-create users_read_all for signed-in members; it must not,
+-- or re-running it would reopen the exposure closed by 11_member_privacy.sql.
 DROP POLICY IF EXISTS "users_read_all" ON public.users;
-CREATE POLICY "users_read_all"
-  ON public.users FOR SELECT
-  TO authenticated
-  USING (is_active = true);
 
--- Public pages (card, brief, referral landing) read this view instead.
+-- Everyone else's profile, for members and public pages alike, is this view.
 -- It deliberately runs with its owner's rights (security_invoker = false) so
 -- anon can see these columns — and only these columns — of active members.
 CREATE OR REPLACE VIEW public.public_profiles

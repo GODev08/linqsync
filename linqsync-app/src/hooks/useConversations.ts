@@ -17,7 +17,7 @@ export function useConversations(userId: string | undefined) {
     setLoading(true);
     const { data } = await supabase
       .from('messages')
-      .select('*, sender:sender_id(*), recipient:recipient_id(*), project:project_id(id, title)')
+      .select('*, sender:public_profiles!messages_sender_id_fkey(*), recipient:public_profiles!messages_recipient_id_fkey(*), project:project_id(id, title)')
       .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
       .order('created_at', { ascending: false }) as { data: RawMessage[] | null };
 

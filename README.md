@@ -52,6 +52,7 @@ fix_*.sql, sql/*.sql            follow-up patches
 sql/08_security_hardening.sql   security fixes (see docs/SECURITY_AUDIT.md)
 sql/09_account_deletion.sql     deleting an account retires its profile
 sql/10_realtime.sql             live messages and notifications
+sql/11_member_privacy.sql       members read only their own users row
 sql/tests/                      security checks + local Postgres test runner
 sql/dev/                        dev-only scripts; never run on production
 docs/SECURITY_AUDIT.md          security findings, fixes and tests
@@ -79,13 +80,13 @@ docs/SECURITY_AUDIT.md          security findings, fixes and tests
 | Lint and build | `cd linqsync-app && npm run lint && npm run build` |
 | Edge functions: type-check | `cd linqsync-app && npx tsc -p supabase/functions/tsconfig.json` |
 | Edge functions: unit tests | `cd linqsync-app && deno test --allow-env supabase/functions/tests/` |
-| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 78/78` |
+| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 87/87` |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of these on every push and pull request.
 
 ## Security
 
-A December 2026 review fixed seven primary findings (three critical) plus related issues. Each fix is covered by a regression test that reproduces the original exploit. See **[docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)**, including open items.
+A December 2026 review fixed eight primary findings (three critical) plus related issues. Most fixes are covered by a regression test that reproduces the original exploit; the audit says which are not. See **[docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)**, including open items.
 
 Please report vulnerabilities privately (GitHub → Security → *Report a vulnerability*), not in a public issue.
 

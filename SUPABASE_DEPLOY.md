@@ -32,8 +32,9 @@ Run the files below **in this order**, one file per query in the SQL Editor or w
 | 20 | `sql/08_security_hardening.sql` | Security fixes ([docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)). Idempotent, one transaction |
 | 21 | `sql/09_account_deletion.sql` | Deleting an account retires its profile |
 | 22 | `sql/10_realtime.sql` | Live messages and notifications |
+| 23 | `sql/11_member_privacy.sql` | Members read only their own `users` row. On a live project, deploy the matching frontend first |
 
-**Verify:** run `sql/tests/security_checks.sql` in the SQL Editor. It always rolls back and reports as an error: `SECURITY CHECKS PASSED: 78/78` means everything is in place.
+**Verify:** run `sql/tests/security_checks.sql` in the SQL Editor. It always rolls back and reports as an error: `SECURITY CHECKS PASSED: 87/87` means everything is in place.
 
 **Do not run on a real project:**
 - `00_reset_before_schema.sql` drops the whole schema.
@@ -50,6 +51,7 @@ Run the files below **in this order**, one file per query in the SQL Editor or w
   - The `on_auth_user_created` trigger creates the `public.users` row and the professional card at signup.
   - If that ever misses, the app calls the `ensure-profile` function.
   - A referral link (`/join?ref=CODE` or `/signup?ref=CODE`) is passed in the signup metadata as `referral_code`, and the trigger sets `referred_by`.
+- **Reading other members.** `users` is own-row only. Join `public_profiles` instead, naming the foreign key, e.g. `bidder:public_profiles!bids_bidder_id_fkey(full_name)`.
 - **IDs.** `users.id` is **not** the auth user id. The link is `users.auth_id`.
 - **Deleting an account** (Authentication → Users) deletes the profile if nothing refers to it. Otherwise the profile is kept for others' records but deactivated: hidden, card removed, and email freed so the address can sign up again.
 - **Multi-level referral payouts are not active.** `process_referral_earnings` and `run_monthly_payout_batch` are server-only and not scheduled; no pg_cron setup is needed.
@@ -139,4 +141,4 @@ npx supabase functions deploy \
 | Function returns `401 UNAUTHORIZED_NO_AUTH_HEADER` | Not signed in; the function requires a user JWT |
 | Tier 2 checkout: *product tax code is missing* or *Managed Payments* | Deploy the current `activate-tier-2` / `create-setup-session` ([STRIPE_SETUP.md](STRIPE_SETUP.md)) |
 | Messages or notifications only update on reload | Run `sql/10_realtime.sql` |
-| `SECURITY CHECKS FAILED: n of 78` | The report lists each failing check; re-run the missing migration |
+| `SECURITY CHECKS FAILED: n of 87` | The report lists each failing check; re-run the missing migration |

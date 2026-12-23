@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Search, SlidersHorizontal, X, Users } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
-import type { ProfessionalCard, User, UserRole } from '../types/database';
+import type { ProfessionalCard, PublicProfile, UserRole } from '../types/database';
 import { USER_ROLES } from '../lib/constants';
 import {
   DEMO_PROFESSIONALS,
@@ -39,7 +39,7 @@ export function DiscoverPage() {
   useEffect(() => {
     const load = async () => {
       let query = supabase
-        .from('users')
+        .from('public_profiles')
         .select(
           `
           id, full_name, role, specialty, firm_name, location, bio,
@@ -47,7 +47,6 @@ export function DiscoverPage() {
           professional_cards ( share_token, headline, specialties, services, project_types )
         `,
         )
-        .eq('is_active', true)
         .order('full_name')
         .limit(250);
 
@@ -62,7 +61,7 @@ export function DiscoverPage() {
         setProfessionals([]);
       } else {
         const rows = (data ?? []) as Array<
-          User & { professional_cards?: ProfessionalCard | ProfessionalCard[] | null }
+          PublicProfile & { professional_cards?: ProfessionalCard | ProfessionalCard[] | null }
         >;
         setProfessionals(
           rows.map((row) => ({

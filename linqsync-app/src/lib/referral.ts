@@ -23,17 +23,17 @@ export async function resolveReferrerId(
   const code = referrerCode?.trim();
   if (!code) return { referrerId: null };
 
-  const { data, error } = await supabase
-    .from('users')
-    .select('id')
-    .eq('referral_code', code)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc('resolve_signup_referrer', {
+    p_referrer_code: code,
+    p_signup_email: null,
+  });
+  const referrerId = (data as RpcReferrerPayload | null)?.referrer_id ?? null;
 
-  if (error || !data?.id) {
-    return { referrerId: null, invalid: !data?.id };
+  if (error || !referrerId) {
+    return { referrerId: null, invalid: true };
   }
 
-  return { referrerId: data.id };
+  return { referrerId };
 }
 
 /**
@@ -89,24 +89,9 @@ export async function resolveSignupReferrer(params: {
     return mapped;
   }
 
-  // Fallback if RPC not deployed yet — never block signup on a bad ?ref= when email may match later
+  // Lookup failed (network/server): never block signup; the signup trigger resolves the code itself.
   if (code) {
-    const { referrerId, invalid } = await resolveReferrerId(code);
-    if (referrerId) {
-      return {
-        referrerId,
-        referralCodeForRegister: code,
-        source: 'referral_code',
-      };
-    }
-    if (invalid && !email) {
-      return {
-        referrerId: null,
-        referralCodeForRegister: null,
-        source: null,
-        invalidCode: true,
-      };
-    }
+    return { referrerId: null, referralCodeForRegister: code, source: null };
   }
 
   return {

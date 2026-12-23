@@ -1,11 +1,11 @@
-import type { Message, Project, User } from '../types/database';
+import type { Message, Project, PublicProfile } from '../types/database';
 
 export type MessageMode = 'direct' | 'project';
 
 export type Conversation = {
   key: string;
   mode: MessageMode;
-  partner: User;
+  partner: PublicProfile;
   projectId: string | null;
   projectTitle: string | null;
   lastMessage: Message;
@@ -35,8 +35,8 @@ export function messageMatchesThread(
 }
 
 export type RawMessage = Message & {
-  sender?: User | null;
-  recipient?: User | null;
+  sender?: PublicProfile | null;
+  recipient?: PublicProfile | null;
   project?: Pick<Project, 'id' | 'title'> | null;
 };
 

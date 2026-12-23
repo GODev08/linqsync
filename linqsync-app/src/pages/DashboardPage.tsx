@@ -164,7 +164,7 @@ export function DashboardPage() {
             .limit(5),
           supabase
             .from('bids')
-            .select('id, project_id, created_at, bidder:bidder_id(full_name)')
+            .select('id, project_id, created_at, bidder:public_profiles!bids_bidder_id_fkey(full_name)')
             .in('project_id', projectIds)
             .order('created_at', { ascending: false })
             .limit(5),

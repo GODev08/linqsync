@@ -73,7 +73,7 @@ export function DiscoverCommissionsTab({ userId, active }: Props) {
     const load = async () => {
       let query = supabase
         .from('projects')
-        .select('*, owner:owner_id(full_name, role)')
+        .select('*, owner:public_profiles!projects_owner_id_fkey(full_name, role)')
         .eq('status', 'active')
         .order('created_at', { ascending: false })
         .limit(50);

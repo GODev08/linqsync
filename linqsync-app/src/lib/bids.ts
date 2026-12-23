@@ -111,7 +111,7 @@ export async function loadIncomingBids(ownerId: string): Promise<BidWithBidderPr
 
   const { data, error } = await supabase
     .from('bids')
-    .select('*, bidder:bidder_id(id, full_name, avatar_url, role, firm_name)')
+    .select('*, bidder:public_profiles!bids_bidder_id_fkey(id, full_name, avatar_url, role, firm_name)')
     .in('project_id', projectIds)
     .order('created_at', { ascending: false });
 

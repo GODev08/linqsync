@@ -88,7 +88,7 @@ export function ProjectCollaborationRoomPage() {
         .order('sort_order', { ascending: true }),
       supabase
         .from('bids')
-        .select('*, bidder:bidder_id(full_name, role, firm_name)')
+        .select('*, bidder:public_profiles!bids_bidder_id_fkey(full_name, role, firm_name)')
         .eq('project_id', id)
         .order('created_at', { ascending: false }),
       supabase

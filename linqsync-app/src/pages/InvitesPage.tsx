@@ -18,7 +18,7 @@ import { formatDate, formatInvitedRole } from '../lib/utils';
 
 type InviteRow = Invite & {
   project: Pick<Project, 'id' | 'title'> | null;
-  recipient?: { full_name: string; email: string } | null;
+  recipient?: { full_name: string } | null;
 };
 
 export function InvitesPage() {
@@ -38,7 +38,7 @@ export function InvitesPage() {
     const [invitesRes, projectsRes] = await Promise.all([
       supabase
         .from('invites')
-        .select('*, project:project_id(id, title), recipient:recipient_id(full_name, email)')
+        .select('*, project:project_id(id, title), recipient:public_profiles!invites_recipient_id_fkey(full_name)')
         .eq('sender_id', user.id)
         .order('created_at', { ascending: false }),
       supabase
@@ -323,7 +323,7 @@ const DEMO_INVITES = [
     responded_at: new Date('2026-05-15').toISOString(),
     created_at: new Date('2026-05-10').toISOString(),
     project: { id: 'demo-p1', title: 'Riverside Commons Phase 2' },
-    recipient: { full_name: 'Mike Torres', email: 'mike@apexgc.com' },
+    recipient: { full_name: 'Mike Torres' },
   },
   {
     id: 'demo-4',

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, MessageSquare, FolderKanban, UserRound } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
-import type { User } from '../types/database';
+import type { PublicProfile } from '../types/database';
 import { Avatar } from '../components/ui/Avatar';
 import { Spinner } from '../components/ui/Spinner';
 import { MessageThread } from '../components/messaging/MessageThread';
@@ -59,7 +59,7 @@ export function MessagesPage() {
 
     void (async () => {
       const { data: partner } = await supabase
-        .from('users')
+        .from('public_profiles')
         .select('*')
         .eq('id', partnerIdFromUrl)
         .maybeSingle();
@@ -77,7 +77,7 @@ export function MessagesPage() {
         setSelected({
           key: conversationKey(partnerIdFromUrl, projectIdFromUrl),
           mode: projectIdFromUrl ? 'project' : 'direct',
-          partner: partner as User,
+          partner: partner as PublicProfile,
           projectId: projectIdFromUrl,
           projectTitle,
           lastMessage: {

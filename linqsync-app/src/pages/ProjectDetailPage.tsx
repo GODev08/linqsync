@@ -35,7 +35,7 @@ export function ProjectDetailPage() {
     const load = async () => {
       const [projRes, bidsRes, invitesRes] = await Promise.all([
         supabase.from('projects').select('*').eq('id', id).single(),
-        supabase.from('bids').select('*, bidder:bidder_id(full_name, avatar_url, role)').eq('project_id', id).order('created_at', { ascending: false }),
+        supabase.from('bids').select('*, bidder:public_profiles!bids_bidder_id_fkey(full_name, avatar_url, role)').eq('project_id', id).order('created_at', { ascending: false }),
         supabase.from('invites').select('*').eq('project_id', id).order('created_at', { ascending: false }),
       ]);
       setProject(projRes.data);
@@ -53,13 +53,9 @@ export function ProjectDetailPage() {
     if (!user || !project) return;
     setInviting(true);
 
-    const recipientData = inviteEmail ? ((await supabase.from('users').select('id').eq('email', inviteEmail).maybeSingle()).data) : null;
-    const recipient = recipientData?.id ?? null;
-
     const { error } = await supabase.from('invites').insert({
       project_id: project.id,
       sender_id: user.id,
-      recipient_id: recipient,
       email: inviteEmail || null,
       role: inviteRole,
       message: inviteMessage || null,
