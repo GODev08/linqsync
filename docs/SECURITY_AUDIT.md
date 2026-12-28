@@ -19,8 +19,8 @@ The review covered:
 The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `authenticated`, plus a forged JWT claim.
 
 **Result**
-- Eight primary findings (F1–F8, three critical) and 12 related weaknesses were fixed.
-- Coverage: **87 database checks** (`sql/tests/security_checks.sql`) and **12 edge-function unit tests**.
+- Eight primary findings (F1–F8, three critical) and 13 related weaknesses were fixed.
+- Coverage: **102 database checks** (`sql/tests/security_checks.sql`) and **13 edge-function unit tests**.
 - Run against the original schema (`npm test -- --baseline`), the checks fail as expected, showing each hole was real.
 - Fixes are deployed to production; all checks pass there (2026-12-14).
 - CI runs all of it on every push.
@@ -31,14 +31,15 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 | `sql/09_account_deletion.sql` | Deleted accounts no longer leave a public profile behind |
 | `sql/10_realtime.sql` | Realtime limited to the two tables the app uses |
 | `sql/11_member_privacy.sql` | Members read only their own `users` row |
+| `sql/12_share_link_credit.sql` | Referral credit set by the database; new bids always start as submitted |
 | `linqsync-app/supabase/functions/` | Edge-function fixes (`_shared/tier2Stripe.ts`, `tier2Activation.ts`, `appOrigin.ts`, `stripeCheckout.ts`) |
 | `linqsync-app/src/` | Public pages read a safe view; no fabricated data |
 
 ### Verify it yourself
 
 ```bash
-# Database: full schema + 08–11 in an in-process Postgres 17 (no Docker, no account)
-cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 87/87
+# Database: full schema + 08–12 in an in-process Postgres 17 (no Docker, no account)
+cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 102/102
 npm test -- --baseline                                     # same checks on the original schema → they fail
 
 # Edge-function logic
@@ -175,6 +176,7 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
 | `SECURITY DEFINER` functions | No pinned `search_path` (object-shadowing risk) | Every definer function pinned to `public, pg_temp` | "Every SECURITY DEFINER function pins search_path" |
 | `tier_2_payments` | No RLS; client-writable | RLS on, members read only their own rows, no client writes | 4 checks |
 | Guest responses | Anon could insert directly, bypassing validation and rate limits | Direct insert policy dropped; only `handle-brief-response` writes | "Anon inserts guest response directly" |
+| Bids and share links | A bidder could insert a bid already marked `accepted` (F6 covered only changes). A Tier 2 member could insert their own share link with made-up counters | New bids from members always start as `submitted`; share links are created only by `get_or_create_share_tag()`; the referral credit is set by the database and can't be edited | "Bid cannot be created already accepted" and 14 share-link checks (`12_share_link_credit.sql`) |
 | Guest rate limit | In-memory per instance (ineffective) | Database-backed: 3/hour per IP+project, 10/hour per IP, 30/hour per project; salted IP hashes; length caps | Code review |
 | Guest identity | `responder_id` linked to whichever email the guest typed | Linked only when a valid JWT's email matches | Code review |
 | Emails | Brief titles, names and messages interpolated raw into HTML email | `escapeHtml` on every value; header-safe subjects | Code review |

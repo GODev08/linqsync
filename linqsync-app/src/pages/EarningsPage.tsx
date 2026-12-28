@@ -11,6 +11,7 @@ import { formatCurrency, getReferralLink, copyToClipboard } from '../lib/utils';
 import { ReferralTreePanel } from '../components/earnings/ReferralTreePanel';
 import { LevelEarningsPanel } from '../components/earnings/LevelEarningsPanel';
 import { PayoutHistoryTable } from '../components/earnings/PayoutHistoryTable';
+import { SharedBriefsPanel } from '../components/earnings/SharedBriefsPanel';
 import { EarningsActivityTable } from '../components/earnings/EarningsActivityTable';
 
 export function EarningsPage() {
@@ -138,6 +139,14 @@ export function EarningsPage() {
           <div className="text-[11px] tracking-widest text-gray-500 mt-1 font-medium">PAID OUT</div>
         </div>
       </div>
+
+      <section className="mb-8 card card-body shadow-sm">
+        <h2 className="text-lg font-bold text-gray-900 mb-1">Briefs you have shared</h2>
+        <p className="text-sm text-gray-600 mb-4">
+          What came through your tracked links. Repeat opens from the same place count once a day.
+        </p>
+        <SharedBriefsPanel briefs={dashboard.sharedBriefs} />
+      </section>
 
       <section className="mb-8">
         <div className="flex flex-wrap items-center gap-2 mb-1">

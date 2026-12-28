@@ -16,6 +16,8 @@ export async function submitGuestBriefResponse(body: {
   email: string;
   message: string;
   source?: string;
+  /** Tag of the shared link the guest arrived through */
+  via?: string;
 }): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
   const { data, error } = await supabase.functions.invoke('handle-brief-response', { body });
 

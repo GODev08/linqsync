@@ -8,6 +8,7 @@ type Props = {
   onClose: () => void;
   projectId: string;
   projectTitle: string;
+  shareToken: string | null;
   bidderId: string;
   onSubmitted?: () => void;
 };
@@ -17,6 +18,7 @@ export function SubmitBidModal({
   onClose,
   projectId,
   projectTitle,
+  shareToken,
   bidderId,
   onSubmitted,
 }: Props) {
@@ -30,6 +32,7 @@ export function SubmitBidModal({
     const result = await submitBid({
       projectId,
       bidderId,
+      shareToken,
       amount: amount ? parseFloat(amount) : null,
       proposal,
     });

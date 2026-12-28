@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import type { Bid, BidStatus, Project } from '../types/database';
+import { readShareTag } from './shareLinks';
 
 export const OWNER_BID_STATUSES: BidStatus[] = [
   'under_review',
@@ -14,11 +15,13 @@ export type BidWithProject = Bid & {
 
 export type BidWithBidderProfile = Bid & {
   bidder: { id: string; full_name: string; avatar_url: string | null; role: string; firm_name?: string | null } | null;
+  referrer?: { full_name: string } | null;
 };
 
 export async function submitBid(params: {
   projectId: string;
   bidderId: string;
+  shareToken: string | null;
   amount: number | null;
   proposal: string;
 }): Promise<{ ok: true; bid: Bid } | { ok: false; error: string }> {
@@ -35,6 +38,7 @@ export async function submitBid(params: {
       amount: params.amount,
       proposal,
       status: 'submitted',
+      referral_tag: readShareTag(params.shareToken),
     })
     .select()
     .single();
@@ -111,7 +115,7 @@ export async function loadIncomingBids(ownerId: string): Promise<BidWithBidderPr
 
   const { data, error } = await supabase
     .from('bids')
-    .select('*, bidder:public_profiles!bids_bidder_id_fkey(id, full_name, avatar_url, role, firm_name)')
+    .select('*, bidder:public_profiles!bids_bidder_id_fkey(id, full_name, avatar_url, role, firm_name), referrer:public_profiles!bids_referrer_id_fkey(full_name)')
     .in('project_id', projectIds)
     .order('created_at', { ascending: false });
 

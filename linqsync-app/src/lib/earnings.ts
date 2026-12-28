@@ -8,7 +8,17 @@ import type {
   ReferralTreeNode,
 } from '../types/database';
 
+/** One of the member's own tracked brief links and what came through it. */
+export type SharedBrief = {
+  tag: string;
+  click_count: number;
+  response_count: number;
+  bid_count: number;
+  project: { title: string } | null;
+};
+
 export type EarningsDashboardData = {
+  sharedBriefs: SharedBrief[];
   tree: ReferralTreeNode[];
   downline: DownlineSummaryRow[];
   levelStats: ReferralDashboardRow[];
@@ -18,7 +28,7 @@ export type EarningsDashboardData = {
 };
 
 export async function loadEarningsDashboard(userId: string): Promise<EarningsDashboardData> {
-  const [treeRes, downlineRes, dashboardRes, ratesRes, earningsRes, payoutsRes] =
+  const [treeRes, downlineRes, dashboardRes, ratesRes, earningsRes, payoutsRes, sharedRes] =
     await Promise.all([
       supabase
         .from('referral_tree')
@@ -40,9 +50,15 @@ export async function loadEarningsDashboard(userId: string): Promise<EarningsDas
         .select('*')
         .eq('earner_id', userId)
         .order('created_at', { ascending: false }),
+      supabase
+        .from('tagged_share_links')
+        .select('tag, click_count, response_count, bid_count, project:project_id(title)')
+        .eq('member_id', userId)
+        .order('created_at', { ascending: false }),
     ]);
 
   return {
+    sharedBriefs: (sharedRes.data ?? []) as unknown as SharedBrief[],
     tree: (treeRes.data ?? []) as ReferralTreeNode[],
     downline: (downlineRes.data ?? []) as DownlineSummaryRow[],
     levelStats: (dashboardRes.data ?? []) as ReferralDashboardRow[],

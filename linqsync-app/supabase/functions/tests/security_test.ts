@@ -4,6 +4,7 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { decideTier2Activation, isActivatableCheckout, TIER_2_PRODUCT } from '../_shared/tier2Stripe.ts';
 import { resolveAppOrigin, safeReturnPath } from '../_shared/appOrigin.ts';
 import { createCheckoutSession } from '../_shared/stripeCheckout.ts';
+import { parseShareTag } from '../_shared/shareTag.ts';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -86,6 +87,13 @@ Deno.test('Redirects: return paths stay inside the app', () => {
   assertEquals(safeReturnPath('https://evil.example', '/billing'), '/billing');
   assertEquals(safeReturnPath('/billing?next=https://evil.example', '/billing'), '/billing');
   assertEquals(safeReturnPath(undefined, '/billing'), '/billing');
+});
+
+Deno.test('Share links: only a well-formed tag is accepted from the URL', () => {
+  assertEquals(parseShareTag('0a1b2c3d4e'), '0a1b2c3d4e');
+  for (const bad of ['', '0a1b2c3d4', '0A1B2C3D4E', "0a1b2c3d4e' or 1=1", ' 0a1b2c3d4e', null, undefined, 5, ['0a1b2c3d4e']]) {
+    assertEquals(parseShareTag(bad), null);
+  }
 });
 
 // Fake Stripe client that records every checkout.sessions.create call.

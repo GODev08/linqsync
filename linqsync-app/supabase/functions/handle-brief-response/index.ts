@@ -3,6 +3,8 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+import { parseShareTag } from '../_shared/shareTag.ts';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
@@ -149,6 +151,7 @@ type ResponseBody = {
   message?: string;
   bid_amount?: string;
   source?: string;
+  via?: string;
 };
 
 async function notifyOwner(opts: {
@@ -343,6 +346,7 @@ serve(async (req: Request) => {
       status: 'new',
       ip_hash: ipHash,
       source,
+      referral_tag: parseShareTag(body.via),
     })
     .select('id')
     .single();

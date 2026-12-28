@@ -35,7 +35,8 @@ Stripe ── webhook ──▶ stripe-webhook
 | Tier 2 checkout, card on file | Live (Stripe test mode) |
 | Invites | Sent and tracked; invitees reach the brief by its link. **No in-app "accept invite" screen yet** |
 | Bids and open commissions | Live. Briefs start invite-only; owners open them for bids in the collaboration room → **Settings** |
-| Commission sharing and claims | "Share" copies the plain brief link (tracked referral links not wired); claims have database rules and a charge function but **no screens yet** |
+| Commission sharing | Tier 2 members copy a tracked link; responses and bids that come through it name the sharer to the owner, and the sharer sees the counts under Earnings |
+| Commission claims | Database rules and charge function done; **no screens yet** |
 | Commission payouts | Need Stripe Connect enabled on the Stripe account |
 | Multi-level referral payouts | **Not active**; shown as "Coming soon" |
 | Invite and publish emails | Need Resend configured; skipped otherwise |
@@ -53,6 +54,7 @@ sql/08_security_hardening.sql   security fixes (see docs/SECURITY_AUDIT.md)
 sql/09_account_deletion.sql     deleting an account retires its profile
 sql/10_realtime.sql             live messages and notifications
 sql/11_member_privacy.sql       members read only their own users row
+sql/12_share_link_credit.sql    who gets credit for a shared brief link
 sql/tests/                      security checks + local Postgres test runner
 sql/dev/                        dev-only scripts; never run on production
 docs/SECURITY_AUDIT.md          security findings, fixes and tests
@@ -80,7 +82,7 @@ docs/SECURITY_AUDIT.md          security findings, fixes and tests
 | Lint and build | `cd linqsync-app && npm run lint && npm run build` |
 | Edge functions: type-check | `cd linqsync-app && npx tsc -p supabase/functions/tsconfig.json` |
 | Edge functions: unit tests | `cd linqsync-app && deno test --allow-env supabase/functions/tests/` |
-| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 87/87` |
+| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 102/102` |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of these on every push and pull request.
 

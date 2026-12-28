@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { supabase } from '../../lib/supabase';
 import type { Project } from '../../types/database';
@@ -18,6 +18,9 @@ import { submitGuestBriefResponse } from '../../lib/guestBrief';
 import { readFunctionInvokeBody } from '../../lib/edgeFunctionInvoke';
 import { BriefAttachmentsList } from '../../components/brief/BriefAttachmentsList';
 import { documentsChunkAttachmentPaths } from '../../lib/projectAttachments';
+import { ShareBriefButton } from '../../components/brief/ShareBriefButton';
+import { parseShareTag, readShareTag, rememberShareTag } from '../../lib/shareLinks';
+import { useAuthStore } from '../../store/authStore';
 
 type Chunk = {
   id: string;
@@ -27,18 +30,18 @@ type Chunk = {
   attachments?: string[] | null;
 };
 
-type Owner = { full_name: string; role: string };
+type Owner = { id?: string | null; full_name: string; role: string };
 
 /** Fields of a brief that guests may see (returned by the handle-brief-view edge function). */
 type BriefProject = Pick<
   Project,
-  'title' | 'project_type' | 'location' | 'budget_estimate' | 'bid_deadline' | 'roles_needed' | 'description' | 'attachments'
+  'id' | 'title' | 'project_type' | 'location' | 'budget_estimate' | 'bid_deadline' | 'roles_needed' | 'description' | 'attachments'
 >;
 
 type BriefViewResponse = {
   project?: BriefProject;
   chunks?: Chunk[];
-  owner?: { name?: string | null; role?: string | null };
+  owner?: { id?: string | null; name?: string | null; role?: string | null };
   commission?: { total_cents: number; referrer_pct: number; upline_pct: number; platform_pct: number } | null;
   error?: string;
 };
@@ -55,6 +58,9 @@ function roleTags(project: Pick<Project, 'roles_needed'>): string[] {
 
 export function PublicBriefPage() {
   const { token } = useParams<{ token: string }>();
+  const [searchParams] = useSearchParams();
+  const via = parseShareTag(searchParams.get('via'));
+  const { user } = useAuthStore();
   const [project, setProject] = useState<BriefProject | DemoBriefMeta | null>(null);
   const [owner, setOwner] = useState<Owner | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
@@ -94,16 +100,17 @@ export function PublicBriefPage() {
     // Guests have no access to projects/chunks/commissions/users through RLS.
     // handle-brief-view checks the share token server-side, returns only the
     // guest-visible fields and logs the view for the owner's analytics.
+    if (via) rememberShareTag(token, via);
     const load = async () => {
       const { data, error } = await supabase.functions.invoke('handle-brief-view', {
-        body: { token, source: 'brief' },
+        body: { token, source: 'brief', via: via ?? undefined },
       });
       const { body } = await readFunctionInvokeBody<BriefViewResponse>(data, error, 'handle-brief-view');
 
       if (body?.project) {
         setProject(body.project);
         setChunks(body.chunks ?? []);
-        setOwner(body.owner?.name ? { full_name: body.owner.name, role: body.owner.role ?? '' } : null);
+        setOwner(body.owner?.name ? { id: body.owner.id, full_name: body.owner.name, role: body.owner.role ?? '' } : null);
         const c = body.commission;
         setCommission(
           c
@@ -123,7 +130,7 @@ export function PublicBriefPage() {
     };
 
     load();
-  }, [token]);
+  }, [token, via]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,6 +157,7 @@ export function PublicBriefPage() {
       email: form.email,
       message: form.message,
       source: 'brief_link',
+      via: via ?? readShareTag(token) ?? undefined,
     });
 
     if (result.ok) {
@@ -264,6 +272,14 @@ export function PublicBriefPage() {
                 split={commission}
                 subtitle={commissionSubtitle}
               />
+              {user && token && !isDemo && owner?.id !== user.id && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-gray-500">Know someone right for this project?</p>
+                  <ShareBriefButton projectId={project.id} shareToken={token} className="btn-primary btn-sm">
+                    Copy my referral link
+                  </ShareBriefButton>
+                </div>
+              )}
             </div>
           )}
         </div>

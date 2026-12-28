@@ -3,6 +3,8 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+import { parseShareTag } from '../_shared/shareTag.ts';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
@@ -40,16 +42,19 @@ serve(async (req: Request) => {
 
   let token: string | null = null;
   let source = 'direct';
+  let via: string | null = null;
 
   if (req.method === 'GET') {
     const url = new URL(req.url);
     token = url.searchParams.get('token');
     source = url.searchParams.get('source') ?? 'direct';
+    via = parseShareTag(url.searchParams.get('via'));
   } else if (req.method === 'POST') {
     try {
-      const body = (await req.json()) as { token?: string; source?: string };
+      const body = (await req.json()) as { token?: string; source?: string; via?: string };
       token = body.token?.trim() ?? null;
       source = body.source ?? 'brief';
+      via = parseShareTag(body.via);
     } catch {
       return json({ error: 'Invalid JSON body' }, 400);
     }
@@ -102,7 +107,7 @@ serve(async (req: Request) => {
     .order('sort_order', { ascending: true });
 
   const ipHash = await hashIp(req);
-  supabase
+  const logView = supabase
     .from('project_brief_views')
     .insert({
       project_id: project.id,
@@ -110,18 +115,22 @@ serve(async (req: Request) => {
       ip_hash: ipHash,
       referral_source: source,
       user_agent: req.headers.get('user-agent') ?? null,
+      referral_tag: via,
     })
     .then(({ error }) => {
       if (error) console.error('[handle-brief-view] log error:', error);
     });
 
   // Active referral commission shown to guests (amount + split only).
-  const { data: commission } = await supabase
-    .from('post_commissions')
-    .select('total_cents, referrer_pct, upline_pct, platform_pct')
-    .eq('project_id', project.id)
-    .eq('is_active', true)
-    .maybeSingle();
+  const [{ data: commission }] = await Promise.all([
+    supabase
+      .from('post_commissions')
+      .select('total_cents, referrer_pct, upline_pct, platform_pct')
+      .eq('project_id', project.id)
+      .eq('is_active', true)
+      .maybeSingle(),
+    logView, // awaited: the runtime may stop as soon as the response is sent
+  ]);
 
   const ownerRel = (project as unknown as { owner?: Record<string, unknown> | Record<string, unknown>[] }).owner;
   const owner = Array.isArray(ownerRel) ? ownerRel[0] : ownerRel;
@@ -144,6 +153,7 @@ serve(async (req: Request) => {
     chunks: chunks ?? [],
     commission: commission ?? null,
     owner: {
+      id: project.owner_id,
       name: owner?.full_name,
       role: owner?.role,
       specialty: owner?.specialty,

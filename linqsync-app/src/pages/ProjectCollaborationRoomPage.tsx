@@ -45,10 +45,12 @@ type GuestResponse = {
   bid_amount: number | null;
   status: string;
   created_at: string;
+  referrer?: { full_name: string } | null;
 };
 
 type BidRow = Bid & {
   bidder: { full_name: string; role: string; firm_name?: string | null } | null;
+  referrer?: { full_name: string } | null;
 };
 
 const AVATAR_COLORS = ['#1C2B3A', '#4A3A8A', '#1A6645', '#D4500A', '#1A3A5C'];
@@ -88,13 +90,13 @@ export function ProjectCollaborationRoomPage() {
         .order('sort_order', { ascending: true }),
       supabase
         .from('bids')
-        .select('*, bidder:public_profiles!bids_bidder_id_fkey(full_name, role, firm_name)')
+        .select('*, bidder:public_profiles!bids_bidder_id_fkey(full_name, role, firm_name), referrer:public_profiles!bids_referrer_id_fkey(full_name)')
         .eq('project_id', id)
         .order('created_at', { ascending: false }),
       supabase
         .from('guest_responses')
         .select(
-          'id, responder_name, responder_firm, responder_role, responder_email, message, bid_amount, status, created_at',
+          'id, responder_name, responder_firm, responder_role, responder_email, message, bid_amount, status, created_at, referrer:public_profiles!guest_responses_referrer_id_fkey(full_name)',
         )
         .eq('project_id', id)
         .order('created_at', { ascending: false }),
@@ -110,7 +112,7 @@ export function ProjectCollaborationRoomPage() {
     setProject(projRes.data as Project | null);
     setChunks((chunksRes.data ?? []) as Chunk[]);
     setBids((bidsRes.data ?? []) as BidRow[]);
-    setGuestResponses((guestRes.data ?? []) as GuestResponse[]);
+    setGuestResponses((guestRes.data ?? []) as unknown as GuestResponse[]);
     setInvites(invitesRes.data ?? []);
 
     if (!commRes.data) {
@@ -381,6 +383,7 @@ export function ProjectCollaborationRoomPage() {
                     </p>
                     <p className="text-xs text-gray-500">
                       {gr.responder_role ? getRoleLabel(gr.responder_role) : '—'} · {gr.responder_email}
+                      {gr.referrer ? ` · Referred by ${gr.referrer.full_name}` : ''}
                     </p>
                     <p className="text-sm text-gray-600 mt-2 leading-relaxed">{gr.message}</p>
                     {gr.bid_amount != null && (
@@ -421,6 +424,7 @@ export function ProjectCollaborationRoomPage() {
                           <p className="text-xs text-gray-500">
                             {getRoleLabel(bid.bidder?.role ?? 'other')}
                             {bid.bidder?.firm_name ? ` · ${bid.bidder.firm_name}` : ''}
+                            {bid.referrer ? ` · Referred by ${bid.referrer.full_name}` : ''}
                           </p>
                         </div>
                         <span className={`text-[0.7rem] font-semibold rounded-md px-2 py-1 shrink-0 ${badge.className}`}>

@@ -180,6 +180,8 @@ export interface Bid {
   proposal: string | null;
   attachments: string[] | null;
   status: BidStatus;
+  /** Member whose shared link brought the bidder (set by the database). */
+  referrer_id?: string | null;
   reviewed_at: string | null;
   created_at: string;
   updated_at: string;

@@ -5,7 +5,7 @@
 // Spins up Postgres 17 in-process (PGlite), stubs the Supabase platform pieces,
 // applies the repo SQL in deployment order (SUPABASE_DEPLOY.md), applies
 // 08_security_hardening.sql, 09_account_deletion.sql and 10_realtime.sql twice
-// each (idempotency; also 11_member_privacy.sql), then runs sql/tests/security_checks.sql.
+// each (idempotency; also 11_member_privacy.sql and 12_share_link_credit.sql), then runs sql/tests/security_checks.sql.
 // Exit code 0 = all checks passed.
 
 import { PGlite } from '@electric-sql/pglite';
@@ -77,7 +77,7 @@ const baseline = process.argv.includes('--baseline');
 if (baseline) {
   console.log('Hardening migration SKIPPED (--baseline): failures below are the original holes');
 } else {
-  console.log('Hardening migrations (08, 09, 10, 11)');
+  console.log('Hardening migrations (08, 09, 10, 11, 12)');
   await apply('sql/08_security_hardening.sql');
   await apply({ sql: readFileSync(resolve(repo, 'sql/08_security_hardening.sql'), 'utf8'), label: 'sql/08_security_hardening.sql (re-run: idempotent)' });
   await apply('sql/09_account_deletion.sql');
@@ -85,9 +85,10 @@ if (baseline) {
   await apply('sql/10_realtime.sql');
   await apply({ sql: readFileSync(resolve(repo, 'sql/10_realtime.sql'), 'utf8'), label: 'sql/10_realtime.sql (re-run: idempotent)' });
   await apply('sql/11_member_privacy.sql');
-  // Re-running any earlier migration afterwards must not reopen what 11 closes.
-  for (const file of ['sql/08_security_hardening.sql', 'sql/09_account_deletion.sql', 'sql/10_realtime.sql', 'sql/11_member_privacy.sql']) {
-    await apply({ sql: readFileSync(resolve(repo, file), 'utf8'), label: file + ' (re-run after 11)' });
+  await apply('sql/12_share_link_credit.sql');
+  // Re-running any earlier migration afterwards must not reopen what 11 and 12 close.
+  for (const file of ['sql/08_security_hardening.sql', 'sql/09_account_deletion.sql', 'sql/10_realtime.sql', 'sql/11_member_privacy.sql', 'sql/12_share_link_credit.sql']) {
+    await apply({ sql: readFileSync(resolve(repo, file), 'utf8'), label: file + ' (re-run after 12)' });
   }
 }
 

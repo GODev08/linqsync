@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import type { DiscoverBriefItem } from '../../lib/discoverDemo';
 import { formatUsdFromCents } from '../../lib/commission';
+import { ShareBriefButton } from './ShareBriefButton';
 
 const CARD_THEMES = [
   {
@@ -40,15 +40,6 @@ export function DiscoverBriefCard({ item }: Props) {
     .toUpperCase();
 
   const briefUrl = item.share_token ? `/brief/${item.share_token}` : `/projects/${item.id}`;
-
-  const copyShare = () => {
-    if (item.isDemo || !item.share_token) {
-      toast.error('Share link available after the owner publishes the brief');
-      return;
-    }
-    void navigator.clipboard.writeText(`${window.location.origin}/brief/${item.share_token}`);
-    toast.success('Link copied');
-  };
 
   return (
     <article
@@ -94,13 +85,15 @@ export function DiscoverBriefCard({ item }: Props) {
           >
             View brief + earn
           </Link>
-          <button
-            type="button"
-            onClick={copyShare}
-            className="rounded-lg border border-gray-300 bg-white text-gray-700 font-medium text-sm px-5 py-2.5 hover:bg-gray-50 transition-colors shrink-0"
-          >
-            Share
-          </button>
+          {!item.isDemo && item.share_token && (
+            <ShareBriefButton
+              projectId={item.id}
+              shareToken={item.share_token}
+              className="rounded-lg border border-gray-300 bg-white text-gray-700 font-medium text-sm px-5 py-2.5 hover:bg-gray-50 transition-colors shrink-0"
+            >
+              Share
+            </ShareBriefButton>
+          )}
         </div>
       </div>
     </article>

@@ -1,6 +1,6 @@
 -- =============================================================================
 --  LinqSync — security regression checks for 08_security_hardening.sql
---  09_account_deletion.sql, 10_realtime.sql and 11_member_privacy.sql
+--  09_account_deletion.sql, 10_realtime.sql, 11_member_privacy.sql and 12_share_link_credit.sql
 -- =============================================================================
 --  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
 --  normal app flows still work. Requests are simulated exactly like PostgREST
@@ -10,8 +10,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 87/87 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 87 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 102/102 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 102 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -244,6 +244,7 @@ DECLARE
   C2 uuid := pg_temp.sc_id('C2');
   B  uuid := pg_temp.sc_id('B');
   inv_id uuid := pg_temp.sc_id('INV');
+  v_tag text; v_other text; v_own text;
   u_owner uuid := pg_temp.sc_id('owner');
   u_ref   uuid := pg_temp.sc_id('referrer');
   u_str   uuid := pg_temp.sc_id('stranger');
@@ -440,6 +441,62 @@ BEGIN
     format($q$SELECT public.can_read_project_attachment(p.attachments[1])::text FROM public.projects p WHERE p.id = %L$q$, P2), 'true');
   PERFORM pg_temp.sc_value('F8 non-member cannot open the owner''s attachment', str,
     format($q$SELECT public.can_read_project_attachment(%L)::text$q$, (SELECT attachments[1] FROM public.projects WHERE id = P2)), 'false');
+
+  -- Tracked share links (12_share_link_credit.sql): sc-referrer shares project P
+  PERFORM pg_temp.sc_value('OK Tier 2 member gets one stable share tag per project', ref,
+    format($q$SELECT (public.get_or_create_share_tag(%1$L, NULL) = public.get_or_create_share_tag(%1$L, NULL))::text$q$, P), 'true');
+  PERFORM pg_temp.sc_blocked('Tier 1 member gets a commission share tag', str,
+    format($q$SELECT public.get_or_create_share_tag(%L, NULL)$q$, P));
+  PERFORM pg_temp.sc_blocked('Member inserts a share link with made-up counters', ref,
+    format($q$INSERT INTO public.tagged_share_links (project_id, member_id, click_count) VALUES (%L, %L, 999)$q$, Q, u_ref));
+  PERFORM pg_temp.sc_value('Bid cannot be created already accepted', newb,
+    format($q$WITH x AS (INSERT INTO public.bids (project_id, bidder_id, proposal, status, reviewed_at) SELECT %L, public.my_user_id(), 'pre-accepted', 'accepted', now() RETURNING status, reviewed_at) SELECT status || ' ' || (reviewed_at IS NULL) FROM x$q$, P), 'submitted true');
+  BEGIN
+  PERFORM pg_temp.sc_as(NULL);
+  INSERT INTO public.tagged_share_links (project_id, member_id) VALUES (P, u_ref), (P2, u_ref), (P, u_owner) ON CONFLICT DO NOTHING;
+  v_tag   := (SELECT tag FROM public.tagged_share_links WHERE project_id = P  AND member_id = u_ref);
+  v_other := (SELECT tag FROM public.tagged_share_links WHERE project_id = P2 AND member_id = u_ref);
+  v_own   := (SELECT tag FROM public.tagged_share_links WHERE project_id = P  AND member_id = u_owner);
+
+  PERFORM pg_temp.sc_value('OK bid through a shared link credits the sharer, not who the bidder names', inv,
+    format($q$WITH x AS (INSERT INTO public.bids (project_id, bidder_id, proposal, referral_tag, referrer_id) VALUES (%L, %L, 'via link', %L, %L) RETURNING referrer_id) SELECT referrer_id::text FROM x$q$, P, u_inv, v_tag, u_str), u_ref::text);
+  PERFORM pg_temp.sc_value('Sharer gets no credit for their own bid', ref,
+    format($q$WITH x AS (INSERT INTO public.bids (project_id, bidder_id, proposal, referral_tag) VALUES (%L, %L, 'self', %L) RETURNING referrer_id, referral_tag) SELECT coalesce(referrer_id::text, referral_tag, 'none') FROM x$q$, P, u_ref, v_tag), 'none');
+  PERFORM pg_temp.sc_blocked('Bidder changes the referral credit on own bid', inv,
+    format($q$UPDATE public.bids SET referrer_id = %L WHERE project_id = %L AND bidder_id = %L$q$, u_str, P, u_inv));
+  PERFORM pg_temp.sc_blocked('Owner removes the referral credit from a bid', own,
+    format($q$UPDATE public.bids SET referrer_id = NULL, referral_tag = NULL WHERE project_id = %L AND bidder_id = %L$q$, P, u_inv));
+
+  -- Guest responses and views are written by the edge functions (service role).
+  PERFORM pg_temp.sc_as(NULL);
+  INSERT INTO public.guest_responses (project_id, responder_name, responder_email, message, referral_tag) VALUES
+    (P, 'via',   'sc-g1@example.com', 'x', v_tag),
+    (P, 'other', 'sc-g2@example.com', 'x', v_other),
+    (P, 'owner', 'sc-g3@example.com', 'x', v_own),
+    (P, 'self',  upper(ref),          'x', v_tag),
+    (P, 'fake',  'sc-g4@example.com', 'x', 'ffffffffff');
+  INSERT INTO public.project_brief_views (project_id, ip_hash, referral_tag) VALUES (P, 'sc-ip-1', v_tag);
+  INSERT INTO public.project_brief_views (project_id, ip_hash, referral_tag) VALUES (P, 'sc-ip-1', v_tag);
+  INSERT INTO public.project_brief_views (project_id, ip_hash, referral_tag) VALUES (P, 'sc-ip-2', v_tag);
+  INSERT INTO public.project_brief_views (project_id, ip_hash, referral_tag) VALUES (P, 'sc-ip-3', v_other);
+  PERFORM pg_temp.sc_assert('OK guest response through a shared link credits the sharer',
+    format($q$SELECT referrer_id = %L FROM public.guest_responses WHERE responder_email = 'sc-g1@example.com'$q$, u_ref));
+  PERFORM pg_temp.sc_assert('No credit for another project''s tag, the owner''s tag, the sharer''s own email or a fake tag',
+    format($q$SELECT count(*) = 4 AND bool_and(referrer_id IS NULL AND referral_tag IS NULL) FROM public.guest_responses WHERE project_id = %L AND responder_name IN ('other', 'owner', 'self', 'fake')$q$, P));
+  PERFORM pg_temp.sc_value('OK sharer sees own link counts (repeat opens counted once)', ref,
+    format($q$SELECT click_count || ' opens, ' || response_count || ' response, ' || bid_count || ' bid' FROM public.tagged_share_links WHERE project_id = %L$q$, P), '2 opens, 1 response, 1 bid');
+  PERFORM pg_temp.sc_value('Member cannot see another member''s share links', str,
+    $q$SELECT count(*)::text FROM public.tagged_share_links$q$, '0');
+  PERFORM pg_temp.sc_value('OK owner sees who referred a bidder, by name only', own,
+    format($q$SELECT pr.full_name FROM public.bids b JOIN public.public_profiles pr ON pr.id = b.referrer_id WHERE b.project_id = %L AND b.bidder_id = %L$q$, P, u_inv), 'SC referrer');
+  PERFORM pg_temp.sc_blocked('Owner reassigns the referral credit on a response', own,
+    $q$UPDATE public.guest_responses SET referrer_id = NULL, referral_tag = NULL WHERE responder_email = 'sc-g1@example.com'$q$);
+  PERFORM pg_temp.sc_value('OK owner still updates a credited response', own,
+    $q$WITH x AS (UPDATE public.guest_responses SET owner_notes = 'call back' WHERE responder_email = 'sc-g1@example.com' RETURNING 1) SELECT count(*)::text FROM x$q$, '1');
+  EXCEPTION WHEN OTHERS THEN   -- before 12: the credit columns do not exist
+    PERFORM pg_temp.sc_as(NULL);
+    PERFORM pg_temp.sc_record('Share-link credit is installed (12_share_link_credit.sql)', false, 'ERROR: ' || SQLERRM);
+  END;
 
   -- Structural checks
   PERFORM pg_temp.sc_assert('Every SECURITY DEFINER function pins search_path',

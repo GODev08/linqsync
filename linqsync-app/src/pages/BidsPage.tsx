@@ -283,6 +283,7 @@ export function BidsPage() {
           onClose={() => setSubmitTarget(null)}
           projectId={submitTarget.id}
           projectTitle={submitTarget.title}
+          shareToken={submitTarget.share_token}
           bidderId={user.id}
           onSubmitted={() => {
             setSubmitTarget(null);
