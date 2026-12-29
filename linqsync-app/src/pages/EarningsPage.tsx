@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Copy, Check, Link2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -6,11 +6,13 @@ import { useAuthStore } from '../store/authStore';
 import { Spinner } from '../components/ui/Spinner';
 import { STRIPE_CONNECT_COUNTRY_OPTIONS } from '../lib/international';
 import { startConnectOnboarding } from '../lib/connectPayouts';
-import { loadEarningsDashboard, sumEarningsCents, centsToUsd, type EarningsDashboardData } from '../lib/earnings';
+import { releasePayouts } from '../lib/claims';
+import { loadEarningsDashboard, sumClaimCents, sumEarningsCents, centsToUsd, type EarningsDashboardData } from '../lib/earnings';
 import { formatCurrency, getReferralLink, copyToClipboard } from '../lib/utils';
 import { ReferralTreePanel } from '../components/earnings/ReferralTreePanel';
 import { LevelEarningsPanel } from '../components/earnings/LevelEarningsPanel';
 import { PayoutHistoryTable } from '../components/earnings/PayoutHistoryTable';
+import { MyClaimsPanel } from '../components/earnings/MyClaimsPanel';
 import { SharedBriefsPanel } from '../components/earnings/SharedBriefsPanel';
 import { EarningsActivityTable } from '../components/earnings/EarningsActivityTable';
 
@@ -22,6 +24,7 @@ export function EarningsPage() {
   const [connectCountry, setConnectCountry] = useState('US');
   const [connectLoading, setConnectLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [releasing, setReleasing] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -38,6 +41,26 @@ export function EarningsPage() {
     };
   }, [user?.id]);
 
+  const userId = user?.id;
+  const reload = useCallback(async () => {
+    if (userId) setData(await loadEarningsDashboard(userId));
+  }, [userId]);
+
+  /** Collect commission the owner already paid while there was no payout account. */
+  const receivePayouts = useCallback(async (quietWhenNothing = false) => {
+    setReleasing(true);
+    const result = await releasePayouts();
+    setReleasing(false);
+    if (!result.ok) {
+      if (!quietWhenNothing) toast.error(result.error);
+    } else if (result.paidCents > 0) {
+      toast.success(`${formatCurrency(result.paidCents / 100)} is on its way to your payout account.`);
+    } else if (!quietWhenNothing) {
+      toast.error('Stripe could not send the money yet. Finish your payout details, then try again.', { duration: 7000 });
+    }
+    await reload();
+  }, [reload]);
+
   useEffect(() => {
     const connectReturn = searchParams.get('connect');
     if (!connectReturn || !user?.auth_id) return;
@@ -45,10 +68,11 @@ export function EarningsPage() {
       await fetchProfile(user.auth_id);
       if (connectReturn === 'return') {
         toast.success('Payout account updated.');
+        await receivePayouts(true);
       }
       setSearchParams({}, { replace: true });
     })();
-  }, [searchParams, setSearchParams, user?.auth_id, fetchProfile]);
+  }, [searchParams, setSearchParams, user?.auth_id, fetchProfile, receivePayouts]);
 
   const totals = useMemo(() => {
     if (!data) return { total: 0, pending: 0, paid: 0 };
@@ -58,10 +82,11 @@ export function EarningsPage() {
     const paidFromPayouts = data.payouts
       .filter((p) => p.status === 'paid')
       .reduce((s, p) => s + p.total_cents, 0);
+    const claims = sumClaimCents(data.claims);
     return {
-      total: centsToUsd(total),
-      pending: centsToUsd(pending),
-      paid: centsToUsd(paidFromPayouts > 0 ? paidFromPayouts : paid),
+      total: centsToUsd(total + claims.pending + claims.ready + claims.paid),
+      pending: centsToUsd(pending + claims.pending + claims.ready),
+      paid: centsToUsd((paidFromPayouts > 0 ? paidFromPayouts : paid) + claims.paid),
     };
   }, [data]);
 
@@ -97,6 +122,7 @@ export function EarningsPage() {
 
   const hasConnect = !!user?.stripe_connect_account_id;
   const dashboard = data!;
+  const readyCents = sumClaimCents(dashboard.claims).ready;
 
   return (
     <div className="animate-fade-in max-w-6xl">
@@ -145,8 +171,28 @@ export function EarningsPage() {
         <p className="text-sm text-gray-600 mb-4">
           What came through your tracked links. Repeat opens from the same place count once a day.
         </p>
-        <SharedBriefsPanel briefs={dashboard.sharedBriefs} />
+        <SharedBriefsPanel briefs={dashboard.sharedBriefs} onClaimed={() => void reload()} />
       </section>
+
+      {dashboard.claims.length > 0 && (
+        <section className="mb-8 card card-body shadow-sm">
+          <h2 className="text-lg font-bold text-gray-900 mb-1">Your commission claims</h2>
+          {readyCents > 0 && (
+            <div className="mt-2 mb-1 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-emerald-900">
+                <strong>{formatCurrency(readyCents / 100)}</strong> is waiting for you.
+                {hasConnect ? '' : ' Set up payouts at the bottom of this page to receive it.'}
+              </p>
+              {hasConnect && (
+                <button type="button" className="btn-primary btn-sm" disabled={releasing} onClick={() => void receivePayouts()}>
+                  {releasing ? 'Sending…' : 'Receive it now'}
+                </button>
+              )}
+            </div>
+          )}
+          <MyClaimsPanel claims={dashboard.claims} onChanged={() => void reload()} />
+        </section>
+      )}
 
       <section className="mb-8">
         <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -198,7 +244,7 @@ export function EarningsPage() {
         <p className="text-sm text-gray-600 mb-4">
           {hasConnect
             ? 'Your payout account is linked. Update details in Stripe if you change banks or country.'
-            : 'Link a bank account in your country to receive monthly referral payouts.'}
+            : 'Link a bank account in your country to receive your commission.'}
         </p>
         <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
           <div className="sm:w-64">

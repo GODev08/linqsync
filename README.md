@@ -17,7 +17,7 @@ Stripe ── webhook ──▶ stripe-webhook
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS, React Router, Zustand (`linqsync-app/`) |
 | Data and auth | Supabase Postgres + RLS, Auth, Storage (`project-attachments`), Realtime |
-| Server logic | 13 Supabase Edge Functions (`linqsync-app/supabase/functions/`) |
+| Server logic | 14 Supabase Edge Functions (`linqsync-app/supabase/functions/`) |
 | Payments | Stripe Checkout (Tier 2, card on file), Stripe Connect (payouts) |
 | Hosting | Vercel (frontend), Supabase (backend) |
 
@@ -36,8 +36,8 @@ Stripe ── webhook ──▶ stripe-webhook
 | Invites | Sent and tracked; invitees reach the brief by its link. **No in-app "accept invite" screen yet** |
 | Bids and open commissions | Live. Briefs start invite-only; owners open them for bids in the collaboration room → **Settings** |
 | Commission sharing | Tier 2 members copy a tracked link; responses and bids that come through it name the sharer to the owner, and the sharer sees the counts under Earnings |
-| Commission claims | Database rules and charge function done; **no screens yet** |
-| Commission payouts | Need Stripe Connect enabled on the Stripe account |
+| Commission claims | Members claim from Earnings; owners approve, reject and pay with their saved card in the project room; rejected claims can be disputed (Stripe test mode) |
+| Commission payouts | A paid commission waits until the member sets up payouts. **Needs Stripe Connect enabled** on the Stripe account; the transfer itself hasn't been tested yet |
 | Multi-level referral payouts | **Not active**; shown as "Coming soon" |
 | Invite and publish emails | Need Resend configured; skipped otherwise |
 
@@ -46,7 +46,7 @@ Stripe ── webhook ──▶ stripe-webhook
 ```
 linqsync-app/                   React app
   src/
-  supabase/functions/           13 edge functions + unit tests (tests/)
+  supabase/functions/           14 edge functions + unit tests (tests/)
   supabase/config.toml          per-function JWT settings
 01_schema.sql … 07_*.sql        original schema
 fix_*.sql, sql/*.sql            follow-up patches
@@ -55,6 +55,7 @@ sql/09_account_deletion.sql     deleting an account retires its profile
 sql/10_realtime.sql             live messages and notifications
 sql/11_member_privacy.sql       members read only their own users row
 sql/12_share_link_credit.sql    who gets credit for a shared brief link
+sql/13_commission_claims.sql    claim, reject, dispute, approve
 sql/tests/                      security checks + local Postgres test runner
 sql/dev/                        dev-only scripts; never run on production
 docs/SECURITY_AUDIT.md          security findings, fixes and tests
@@ -82,7 +83,7 @@ docs/SECURITY_AUDIT.md          security findings, fixes and tests
 | Lint and build | `cd linqsync-app && npm run lint && npm run build` |
 | Edge functions: type-check | `cd linqsync-app && npx tsc -p supabase/functions/tsconfig.json` |
 | Edge functions: unit tests | `cd linqsync-app && deno test --allow-env supabase/functions/tests/` |
-| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 102/102` |
+| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 116/116` |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of these on every push and pull request.
 

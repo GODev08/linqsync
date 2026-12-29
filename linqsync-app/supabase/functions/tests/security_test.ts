@@ -5,6 +5,7 @@ import { decideTier2Activation, isActivatableCheckout, TIER_2_PRODUCT } from '..
 import { resolveAppOrigin, safeReturnPath } from '../_shared/appOrigin.ts';
 import { createCheckoutSession } from '../_shared/stripeCheckout.ts';
 import { parseShareTag } from '../_shared/shareTag.ts';
+import { isDefiniteDecline, planClaimPayment } from '../_shared/claimPayment.ts';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -94,6 +95,28 @@ Deno.test('Share links: only a well-formed tag is accepted from the URL', () => 
   for (const bad of ['', '0a1b2c3d4', '0A1B2C3D4E', "0a1b2c3d4e' or 1=1", ' 0a1b2c3d4e', null, undefined, 5, ['0a1b2c3d4e']]) {
     assertEquals(parseShareTag(bad), null);
   }
+});
+
+const intent = (id: string, status: string, claim = 'c1') => ({ id, status, metadata: { claim_id: claim } });
+
+Deno.test('F5: a claim Stripe already collected is never charged again', () => {
+  const plan = planClaimPayment([intent('pi_1', 'requires_payment_method'), intent('pi_2', 'succeeded')], 'c1');
+  assertEquals(plan, { action: 'already_paid', intent: intent('pi_2', 'succeeded') });
+});
+
+Deno.test('F5: a payment still processing blocks a new charge', () => {
+  assertEquals(planClaimPayment([intent('pi_1', 'processing')], 'c1'), { action: 'wait' });
+});
+
+Deno.test('F5: only this claim counts, and a decline starts a new attempt', () => {
+  assertEquals(planClaimPayment([intent('pi_1', 'succeeded', 'other')], 'c1'), { action: 'charge', attempt: 1 });
+  assertEquals(planClaimPayment([intent('pi_1', 'requires_payment_method')], 'c1'), { action: 'charge', attempt: 2 });
+});
+
+Deno.test('F5: a lost reply from Stripe is not treated as a decline', () => {
+  assertEquals(isDefiniteDecline({ type: 'StripeCardError' }), true);
+  assertEquals(isDefiniteDecline({ type: 'StripeConnectionError' }), false);
+  assertEquals(isDefiniteDecline(new Error('network')), false);
 });
 
 // Fake Stripe client that records every checkout.sessions.create call.

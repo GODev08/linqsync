@@ -6,7 +6,7 @@ LinqSync is a React SPA (Vercel) backed by Supabase (Postgres with row-level sec
 
 The review covered:
 - database access rules: RLS policies, `SECURITY DEFINER` functions, views and grants;
-- the 13 edge functions;
+- the edge functions;
 - the frontend's use of public data;
 - the production deployment.
 
@@ -20,7 +20,7 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 
 **Result**
 - Eight primary findings (F1–F8, three critical) and 13 related weaknesses were fixed.
-- Coverage: **102 database checks** (`sql/tests/security_checks.sql`) and **13 edge-function unit tests**.
+- Coverage: **116 database checks** (`sql/tests/security_checks.sql`) and **17 edge-function unit tests**.
 - Run against the original schema (`npm test -- --baseline`), the checks fail as expected, showing each hole was real.
 - Fixes are deployed to production; all checks pass there (2026-12-14).
 - CI runs all of it on every push.
@@ -32,14 +32,15 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 | `sql/10_realtime.sql` | Realtime limited to the two tables the app uses |
 | `sql/11_member_privacy.sql` | Members read only their own `users` row |
 | `sql/12_share_link_credit.sql` | Referral credit set by the database; new bids always start as submitted |
+| `sql/13_commission_claims.sql` | Claim decisions go through functions that check limits and notify both sides |
 | `linqsync-app/supabase/functions/` | Edge-function fixes (`_shared/tier2Stripe.ts`, `tier2Activation.ts`, `appOrigin.ts`, `stripeCheckout.ts`) |
 | `linqsync-app/src/` | Public pages read a safe view; no fabricated data |
 
 ### Verify it yourself
 
 ```bash
-# Database: full schema + 08–12 in an in-process Postgres 17 (no Docker, no account)
-cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 102/102
+# Database: full schema + 08–13 in an in-process Postgres 17 (no Docker, no account)
+cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 116/116
 npm test -- --baseline                                     # same checks on the original schema → they fail
 
 # Edge-function logic
@@ -121,11 +122,20 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
 - **Fix:**
   - Only the owner who posted the commission can call it.
   - An atomic `UPDATE … SET status = 'charging' WHERE status = 'approved'` lets exactly one request proceed.
-  - Stripe idempotency keys are set per claim and card, and per payout leg.
+  - Before charging, the function asks Stripe for earlier payments of the same claim. A lost reply or a crash after Stripe took the money therefore can't cause a second charge, even with a different card.
+  - Stripe idempotency keys are set per claim and attempt, and per payout leg.
+  - A claim left locked by a crash can be picked up again after 10 minutes.
   - Amounts come from the claim snapshot.
   - A failed charge returns the claim to `approved` with the error saved.
-  - Skipped or failed transfers stay `pending`.
-- **Tests:** code review only. "Owner marks claim paid without charging" is covered by the database checks, but no automated concurrency test exists. The function is not yet connected to any screen (see open items).
+  - Skipped or failed transfers stay `pending`. `release-commission-payouts` sends them once the member has a payout account.
+- **Tests:** 4 unit tests ("F5: …") for the decision to charge. In Stripe test mode against the deployed function (2026-12-28):
+  - five parallel payments of one claim produced one charge;
+  - paying again later, or after a lost reply with a different card, produced no new charge;
+  - a declined card left the claim payable, and a working card then charged once;
+  - a claim stuck by a crash could be paid once;
+  - another member calling it was refused.
+  
+  These runs need a live Stripe test account, so they are not part of CI.
 
 ### F6 — Projects, members, invites and bids (high)
 
@@ -164,7 +174,7 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
   - Invites match the recipient by email in a database trigger. It is deliberately not a callable lookup, which would let anyone test whether an address has an account. The client can no longer point an invite at an arbitrary member.
   - The referral tree returns only the caller's own recruits.
   - Project members open the owner's attachments through `can_read_project_attachment()`, with the same rule as before.
-- **Tests:** 9 checks (F8 and the matching OK flows). The local runner also re-runs every earlier migration after 11, to prove none of them reopens the exposure. A browser test on the production backend confirmed that no screen requests another member's row.
+- **Tests:** 9 checks (F8 and the matching OK flows). The local runner also re-runs 08 on its own at the end and fails if that reopens the exposure, because 08 used to create the old policy. A browser test on the production backend confirmed that no screen requests another member's row.
 
 ---
 
@@ -213,7 +223,9 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
 
 ## Open items
 
-- **F5 has no automated concurrency test**, and `charge-commission-claim` is not yet connected to any screen. Run a parallel-call test in Stripe test mode before enabling claim charging.
+- **Commission transfers are untested end to end.** Stripe Connect is not enabled on the test account, so shares are recorded as waiting. Charging, and holding a share until a payout account exists, are tested.
+- **Banks that ask for confirmation (3-D Secure).** Commission payments use the saved card without the owner confirming with their bank. If the bank insists, the payment is declined and the owner has to use another card.
+- **Disputed claims** go back to the project owner. There is no LinqSync staff screen to settle a dispute the owner ignores.
 - **Multi-level (5-level) referral payouts are not active.** The payout batch functions are server-only and unscheduled. The `/join` page labels the rate table "Coming soon".
 - **Live Stripe account:** check whether Managed Payments is also on by default there (R2). The opt-out handles it either way, but it's a business decision.
 - **Email:** without custom SMTP, Supabase's built-in sender allows only a few confirmation emails per hour. Resend isn't configured, so invite and publish emails are skipped (the actions still succeed).

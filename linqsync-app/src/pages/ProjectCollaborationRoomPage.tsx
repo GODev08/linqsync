@@ -22,6 +22,8 @@ import { MessageThread } from '../components/messaging/MessageThread';
 import { messagesThreadPath } from '../lib/messaging';
 import { BriefAttachmentsList } from '../components/brief/BriefAttachmentsList';
 import { documentsChunkAttachmentPaths } from '../lib/projectAttachments';
+import { ClaimsReviewPanel, type ReferredActivity } from '../components/collaboration/ClaimsReviewPanel';
+import { loadProjectClaims, type ProjectClaim } from '../lib/claims';
 import { ProjectSettingsModal } from '../components/collaboration/ProjectSettingsModal';
 import { visibilityLabel } from '../lib/projectSettings';
 
@@ -45,6 +47,7 @@ type GuestResponse = {
   bid_amount: number | null;
   status: string;
   created_at: string;
+  referrer_id: string | null;
   referrer?: { full_name: string } | null;
 };
 
@@ -68,6 +71,7 @@ export function ProjectCollaborationRoomPage() {
   const [loading, setLoading] = useState(true);
   const [project, setProject] = useState<Project | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [claims, setClaims] = useState<ProjectClaim[]>([]);
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [bids, setBids] = useState<BidRow[]>([]);
   const [guestResponses, setGuestResponses] = useState<GuestResponse[]>([]);
@@ -81,7 +85,7 @@ export function ProjectCollaborationRoomPage() {
 
   const load = useCallback(async () => {
     if (!id) return;
-    const [projRes, chunksRes, bidsRes, guestRes, invitesRes, commRes] = await Promise.all([
+    const [projRes, chunksRes, bidsRes, guestRes, invitesRes, commRes, claimRows] = await Promise.all([
       supabase.from('projects').select('*').eq('id', id).single(),
       supabase
         .from('project_chunks')
@@ -96,7 +100,7 @@ export function ProjectCollaborationRoomPage() {
       supabase
         .from('guest_responses')
         .select(
-          'id, responder_name, responder_firm, responder_role, responder_email, message, bid_amount, status, created_at, referrer:public_profiles!guest_responses_referrer_id_fkey(full_name)',
+          'id, responder_name, responder_firm, responder_role, responder_email, message, bid_amount, status, created_at, referrer_id, referrer:public_profiles!guest_responses_referrer_id_fkey(full_name)',
         )
         .eq('project_id', id)
         .order('created_at', { ascending: false }),
@@ -107,6 +111,7 @@ export function ProjectCollaborationRoomPage() {
         .eq('project_id', id)
         .eq('is_active', true)
         .maybeSingle(),
+      loadProjectClaims(id),
     ]);
 
     setProject(projRes.data as Project | null);
@@ -114,6 +119,7 @@ export function ProjectCollaborationRoomPage() {
     setBids((bidsRes.data ?? []) as BidRow[]);
     setGuestResponses((guestRes.data ?? []) as unknown as GuestResponse[]);
     setInvites(invitesRes.data ?? []);
+    setClaims(claimRows);
 
     if (!commRes.data) {
       setCommission(null);
@@ -255,6 +261,14 @@ export function ProjectCollaborationRoomPage() {
   }
 
   const comm = commission ? calcCommission(commission) : null;
+  const referredActivity: ReferredActivity[] = [
+    ...guestResponses.flatMap((r) => (r.referrer_id
+      ? [{ id: r.id, referrerId: r.referrer_id, name: r.responder_name ?? 'A guest', email: r.responder_email, kind: 'responded' as const, at: r.created_at }]
+      : [])),
+    ...bids.flatMap((b) => (b.referrer_id
+      ? [{ id: b.id, referrerId: b.referrer_id, name: b.bidder?.full_name ?? 'A member', email: null, kind: 'bid' as const, at: b.created_at }]
+      : [])),
+  ];
   const threadBid = bids.find((b) => b.id === threadBidId);
 
   return (
@@ -319,6 +333,8 @@ export function ProjectCollaborationRoomPage() {
               </button>
             </div>
           </div>
+
+          <ClaimsReviewPanel claims={claims} activity={referredActivity} onChanged={load} />
 
           <StagePipeline active={stage} onSelect={setStage} meta={stageMeta} />
 
@@ -624,7 +640,7 @@ export function ProjectCollaborationRoomPage() {
             </div>
           ) : (
             <p className="text-xs text-gray-500 border border-dashed border-[#E0DBD0] rounded-lg p-3">
-              No referral commission on this brief.
+              {claims.some((c) => c.status === 'paid') ? 'The referral commission on this brief is paid.' : 'No referral commission on this brief.'}
             </p>
           )}
 

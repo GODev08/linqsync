@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import type { MyClaim } from './claims';
 import type {
   CommissionRate,
   DownlineSummaryRow,
@@ -14,11 +15,16 @@ export type SharedBrief = {
   click_count: number;
   response_count: number;
   bid_count: number;
-  project: { title: string } | null;
+  project_id: string;
+  project_title: string;
+  /** The referrer's share, while the commission is open */
+  commission_cents: number | null;
+  can_claim: boolean;
 };
 
 export type EarningsDashboardData = {
   sharedBriefs: SharedBrief[];
+  claims: MyClaim[];
   tree: ReferralTreeNode[];
   downline: DownlineSummaryRow[];
   levelStats: ReferralDashboardRow[];
@@ -28,7 +34,7 @@ export type EarningsDashboardData = {
 };
 
 export async function loadEarningsDashboard(userId: string): Promise<EarningsDashboardData> {
-  const [treeRes, downlineRes, dashboardRes, ratesRes, earningsRes, payoutsRes, sharedRes] =
+  const [treeRes, downlineRes, dashboardRes, ratesRes, earningsRes, payoutsRes, sharedRes, claimsRes] =
     await Promise.all([
       supabase
         .from('referral_tree')
@@ -50,21 +56,29 @@ export async function loadEarningsDashboard(userId: string): Promise<EarningsDas
         .select('*')
         .eq('earner_id', userId)
         .order('created_at', { ascending: false }),
-      supabase
-        .from('tagged_share_links')
-        .select('tag, click_count, response_count, bid_count, project:project_id(title)')
-        .eq('member_id', userId)
-        .order('created_at', { ascending: false }),
+      supabase.rpc('my_shared_briefs'),
+      supabase.rpc('my_commission_claims'),
     ]);
 
   return {
-    sharedBriefs: (sharedRes.data ?? []) as unknown as SharedBrief[],
+    sharedBriefs: (sharedRes.data ?? []) as SharedBrief[],
+    claims: (claimsRes.data ?? []) as MyClaim[],
     tree: (treeRes.data ?? []) as ReferralTreeNode[],
     downline: (downlineRes.data ?? []) as DownlineSummaryRow[],
     levelStats: (dashboardRes.data ?? []) as ReferralDashboardRow[],
     rates: (ratesRes.data ?? []) as CommissionRate[],
     recentEarnings: (earningsRes.data ?? []) as ReferralEarning[],
     payouts: (payoutsRes.data ?? []) as ReferralPayout[],
+  };
+}
+
+/** Commission claims count as earned once the owner approved them. */
+export function sumClaimCents(claims: MyClaim[]): { pending: number; ready: number; paid: number } {
+  const sum = (test: (c: MyClaim) => boolean) => claims.filter(test).reduce((s, c) => s + c.amount_cents, 0);
+  return {
+    pending: sum((c) => c.status === 'approved' || c.status === 'charging'),
+    ready: sum((c) => c.status === 'paid' && c.payout_status !== 'paid'),
+    paid: sum((c) => c.status === 'paid' && c.payout_status === 'paid'),
   };
 }
 

@@ -6,7 +6,7 @@ LinqSync uses Stripe in three places, all server-side in Supabase edge functions
 |---|---|---|
 | Tier 2 membership ($250, one year) | `activate-tier-2` → `confirm-tier-2` / `stripe-webhook` | Checkout Session, `mode=payment` |
 | Card on file (required to publish briefs) | `create-setup-session` → `confirm-setup-session` | Checkout Session, `mode=setup` |
-| Commission payouts | `create-connect-onboarding`, `charge-commission-claim` | Connect accounts, PaymentIntent, Transfers |
+| Commission payouts | `create-connect-onboarding`, `charge-commission-claim`, `release-commission-payouts` | Connect accounts, PaymentIntent, Transfers |
 
 No Stripe products or prices need to be created; the Tier 2 price is set in code (`TIER_2_PRICE_CENTS`, default 25000).
 

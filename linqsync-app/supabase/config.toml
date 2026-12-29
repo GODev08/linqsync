@@ -32,3 +32,6 @@ verify_jwt = false
 
 [functions.charge-commission-claim]
 verify_jwt = true
+
+[functions.release-commission-payouts]
+verify_jwt = true

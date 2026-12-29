@@ -5,7 +5,7 @@
 // Spins up Postgres 17 in-process (PGlite), stubs the Supabase platform pieces,
 // applies the repo SQL in deployment order (SUPABASE_DEPLOY.md), applies
 // 08_security_hardening.sql, 09_account_deletion.sql and 10_realtime.sql twice
-// each (idempotency; also 11_member_privacy.sql and 12_share_link_credit.sql), then runs sql/tests/security_checks.sql.
+// each (idempotency; also 11 to 13), then runs sql/tests/security_checks.sql.
 // Exit code 0 = all checks passed.
 
 import { PGlite } from '@electric-sql/pglite';
@@ -77,7 +77,7 @@ const baseline = process.argv.includes('--baseline');
 if (baseline) {
   console.log('Hardening migration SKIPPED (--baseline): failures below are the original holes');
 } else {
-  console.log('Hardening migrations (08, 09, 10, 11, 12)');
+  console.log('Hardening migrations (08 to 13)');
   await apply('sql/08_security_hardening.sql');
   await apply({ sql: readFileSync(resolve(repo, 'sql/08_security_hardening.sql'), 'utf8'), label: 'sql/08_security_hardening.sql (re-run: idempotent)' });
   await apply('sql/09_account_deletion.sql');
@@ -86,9 +86,18 @@ if (baseline) {
   await apply({ sql: readFileSync(resolve(repo, 'sql/10_realtime.sql'), 'utf8'), label: 'sql/10_realtime.sql (re-run: idempotent)' });
   await apply('sql/11_member_privacy.sql');
   await apply('sql/12_share_link_credit.sql');
-  // Re-running any earlier migration afterwards must not reopen what 11 and 12 close.
-  for (const file of ['sql/08_security_hardening.sql', 'sql/09_account_deletion.sql', 'sql/10_realtime.sql', 'sql/11_member_privacy.sql', 'sql/12_share_link_credit.sql']) {
-    await apply({ sql: readFileSync(resolve(repo, file), 'utf8'), label: file + ' (re-run after 12)' });
+  await apply('sql/13_commission_claims.sql');
+  // 08 used to re-create the policy that let members read every users row.
+  // Re-running it on its own must not bring that back.
+  await apply({ sql: readFileSync(resolve(repo, 'sql/08_security_hardening.sql'), 'utf8'), label: 'sql/08_security_hardening.sql (alone, after 13)' });
+  const reopened = await db.query("SELECT policyname FROM pg_policies WHERE tablename = 'users' AND cmd = 'SELECT' AND policyname <> 'users_read_own'");
+  if (reopened.rows.length) {
+    console.error('  FAIL  re-running 08 reopened users to: ' + reopened.rows.map((r) => r.policyname).join(', '));
+    process.exit(1);
+  }
+  // 08 also replaces functions that 13 improves, so later files must follow it.
+  for (const file of ['sql/08_security_hardening.sql', 'sql/09_account_deletion.sql', 'sql/10_realtime.sql', 'sql/11_member_privacy.sql', 'sql/12_share_link_credit.sql', 'sql/13_commission_claims.sql']) {
+    await apply({ sql: readFileSync(resolve(repo, file), 'utf8'), label: file + ' (re-run after 13)' });
   }
 }
 

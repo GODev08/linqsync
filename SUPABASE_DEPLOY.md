@@ -34,8 +34,9 @@ Run the files below **in this order**, one file per query in the SQL Editor or w
 | 22 | `sql/10_realtime.sql` | Live messages and notifications |
 | 23 | `sql/11_member_privacy.sql` | Members read only their own `users` row. On a live project, deploy the matching frontend first |
 | 24 | `sql/12_share_link_credit.sql` | Credit for shared brief links. Run it before deploying the edge functions and frontend that use it |
+| 25 | `sql/13_commission_claims.sql` | Commission claims. Run it before deploying the two commission functions and the frontend |
 
-**Verify:** run `sql/tests/security_checks.sql` in the SQL Editor. It always rolls back and reports as an error: `SECURITY CHECKS PASSED: 102/102` means everything is in place.
+**Verify:** run `sql/tests/security_checks.sql` in the SQL Editor. It always rolls back and reports as an error: `SECURITY CHECKS PASSED: 116/116` means everything is in place.
 
 **Do not run on a real project:**
 - `00_reset_before_schema.sql` drops the whole schema.
@@ -54,6 +55,7 @@ Run the files below **in this order**, one file per query in the SQL Editor or w
   - A referral link (`/join?ref=CODE` or `/signup?ref=CODE`) is passed in the signup metadata as `referral_code`, and the trigger sets `referred_by`.
 - **Reading other members.** `users` is own-row only. Join `public_profiles` instead, naming the foreign key, e.g. `bidder:public_profiles!bids_bidder_id_fkey(full_name)`.
 - **Shared links.** `/brief/<token>?via=<tag>` carries the sharer's personal tag. The database turns it into `referrer_id` on `bids` and `guest_responses`; it's evidence for a commission claim and pays nothing by itself.
+- **Re-running an older file.** `08` replaces functions that `13` improves. If you re-run an older migration, run every later one after it.
 - **IDs.** `users.id` is **not** the auth user id. The link is `users.auth_id`.
 - **Deleting an account** (Authentication → Users) deletes the profile if nothing refers to it. Otherwise the profile is kept for others' records but deactivated: hidden, card removed, and email freed so the address can sign up again.
 - **Multi-level referral payouts are not active.** `process_referral_earnings` and `run_monthly_payout_batch` are server-only and not scheduled; no pg_cron setup is needed.
@@ -85,7 +87,8 @@ All functions live in `linqsync-app/supabase/functions/`. JWT verification at th
 | `create-setup-session` | yes | Card-on-file Checkout (setup mode) |
 | `confirm-setup-session` | yes | Records the card after the redirect |
 | `create-connect-onboarding` | yes | Stripe Connect onboarding for payouts |
-| `charge-commission-claim` | yes | Charges an approved claim. **Not wired to the UI yet** |
+| `charge-commission-claim` | yes | Charges the owner for an approved claim, once, and pays the shares |
+| `release-commission-payouts` | yes | Pays a member shares that were waiting for a payout account |
 | `ensure-profile` | yes | Creates the profile if the signup trigger didn't |
 | `handle-brief-view` | no (guests) | Serves a shared brief, its attachments and commission |
 | `handle-brief-response` | no (guests) | Guest responses; rate-limited in the database |
@@ -121,7 +124,7 @@ npx supabase login            # or set SUPABASE_ACCESS_TOKEN
 npx supabase functions deploy \
   activate-tier-2 charge-commission-claim confirm-setup-session confirm-tier-2 \
   create-connect-onboarding create-setup-session ensure-profile handle-brief-response \
-  handle-brief-view send-project-invite send-project-published stripe-webhook sync-tier-2 \
+  handle-brief-view release-commission-payouts send-project-invite send-project-published stripe-webhook sync-tier-2 \
   --project-ref <ref> --use-api
 ```
 
@@ -143,4 +146,4 @@ npx supabase functions deploy \
 | Function returns `401 UNAUTHORIZED_NO_AUTH_HEADER` | Not signed in; the function requires a user JWT |
 | Tier 2 checkout: *product tax code is missing* or *Managed Payments* | Deploy the current `activate-tier-2` / `create-setup-session` ([STRIPE_SETUP.md](STRIPE_SETUP.md)) |
 | Messages or notifications only update on reload | Run `sql/10_realtime.sql` |
-| `SECURITY CHECKS FAILED: n of 102` | The report lists each failing check; re-run the missing migration |
+| `SECURITY CHECKS FAILED: n of 116` | The report lists each failing check; re-run the missing migration |

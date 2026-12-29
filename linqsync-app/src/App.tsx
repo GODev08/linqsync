@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { useAuthListener } from './hooks/useAuth';
 
@@ -56,6 +56,7 @@ function AppRoutes() {
           <Route path="/projects" element={<Navigate to="/dashboard" replace />} />
           <Route path="/projects/new" element={<NewProjectPage />} />
           <Route path="/projects/:id" element={<ProjectCollaborationRoomPage />} />
+          <Route path="/projects/:id/*" element={<ProjectSubpageRedirect />} />
           <Route path="/discover" element={<DiscoverPage />} />
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/invites" element={<InvitesPage />} />
@@ -69,6 +70,12 @@ function AppRoutes() {
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+/** Notifications link to /projects/:id/responses/…; that content lives in the project room. */
+function ProjectSubpageRedirect() {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={`/projects/${id}`} replace />;
 }
 
 function App() {

@@ -1,6 +1,7 @@
 -- =============================================================================
 --  LinqSync — security regression checks for 08_security_hardening.sql
---  09_account_deletion.sql, 10_realtime.sql, 11_member_privacy.sql and 12_share_link_credit.sql
+--  09_account_deletion.sql, 10_realtime.sql, 11_member_privacy.sql, 12_share_link_credit.sql
+--  and 13_commission_claims.sql
 -- =============================================================================
 --  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
 --  normal app flows still work. Requests are simulated exactly like PostgREST
@@ -10,8 +11,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 102/102 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 102 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 116/116 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 116 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -244,7 +245,7 @@ DECLARE
   C2 uuid := pg_temp.sc_id('C2');
   B  uuid := pg_temp.sc_id('B');
   inv_id uuid := pg_temp.sc_id('INV');
-  v_tag text; v_other text; v_own text;
+  v_tag text; v_other text; v_own text; v_claim uuid;
   u_owner uuid := pg_temp.sc_id('owner');
   u_ref   uuid := pg_temp.sc_id('referrer');
   u_str   uuid := pg_temp.sc_id('stranger');
@@ -326,8 +327,50 @@ BEGIN
     format($q$UPDATE public.commission_claims SET status = 'paid' WHERE id = %L$q$, C));
   PERFORM pg_temp.sc_value('OK Tier 2 member submits a claim', ref,
     format($q$SELECT (public.submit_commission_claim(%L, NULL, 'Ann', 'ann@example.com', 'architect') IS NOT NULL)::text$q$, P2), 'true');
-  PERFORM pg_temp.sc_value('OK referrer disputes a rejected claim', ref,
-    format($q$WITH x AS (UPDATE public.commission_claims SET status = 'disputed', evidence_notes = 'I introduced them' WHERE id = %L RETURNING 1) SELECT count(*)::text FROM x$q$, C2), '1');
+  PERFORM pg_temp.sc_blocked('Referrer edits a claim directly instead of through the functions', ref,
+    format($q$UPDATE public.commission_claims SET status = 'disputed' WHERE id = %L$q$, C2));
+  PERFORM pg_temp.sc_blocked('Another member disputes a claim that is not theirs', str,
+    format($q$SELECT public.dispute_commission_claim(%L, 'mine')$q$, C2));
+
+  -- Claim decisions (13_commission_claims.sql): sc-referrer's claim on P2 is
+  -- pending; sc-invitee files a competing one.
+  BEGIN
+  PERFORM pg_temp.sc_as(NULL);
+  UPDATE public.users SET membership_tier = 'tier_2', tier_2_expires_at = now() + interval '1 year' WHERE id = u_inv;
+  v_claim := (SELECT id FROM public.commission_claims WHERE project_id = P2 AND status = 'pending');
+  PERFORM pg_temp.sc_blocked('Member claims a commission for referring themselves', inv,
+    format($q$SELECT public.submit_commission_claim(%L, NULL, 'Me', %L, 'architect')$q$, P2, upper(inv)));
+  PERFORM pg_temp.sc_value('OK a pending claim does not block another member''s claim', inv,
+    format($q$SELECT (public.submit_commission_claim(%L, NULL, 'Bea', 'bea@example.com', 'architect') IS NOT NULL)::text$q$, P2), 'true');
+  PERFORM pg_temp.sc_blocked('Referrer rejects a competing claim', ref,
+    format($q$SELECT public.reject_commission_claim(c.id, 'no') FROM (SELECT %L::uuid AS id) c$q$, (SELECT id FROM public.commission_claims WHERE project_id = P2 AND referrer_id = u_inv)));
+  PERFORM pg_temp.sc_blocked('Owner rejects a claim without giving a reason', own,
+    format($q$SELECT public.reject_commission_claim(%L, '  ')$q$, v_claim));
+  PERFORM pg_temp.sc_value('OK owner rejects a claim with a reason', own,
+    format($q$SELECT 'done' FROM (SELECT public.reject_commission_claim(%L, 'We already knew them')) s$q$, v_claim), 'done');
+  PERFORM pg_temp.sc_value('OK referrer disputes the rejection', ref,
+    format($q$SELECT 'done' FROM (SELECT public.dispute_commission_claim(%L, 'I introduced them')) s$q$, v_claim), 'done');
+  PERFORM pg_temp.sc_value('OK owner approves the disputed claim after all', own,
+    format($q$SELECT 'done' FROM (SELECT public.approve_commission_claim(%L, NULL)) s$q$, v_claim), 'done');
+  PERFORM pg_temp.sc_blocked('Owner approves more claims than the commission allows', own,
+    format($q$SELECT public.approve_commission_claim(%L, NULL)$q$, (SELECT id FROM public.commission_claims WHERE project_id = P2 AND referrer_id = u_inv)));
+  PERFORM pg_temp.sc_value('OK both sides were notified of reject, dispute and approve', NULL,
+    format($q$SELECT string_agg(type, ',' ORDER BY type) FROM public.notifications WHERE (user_id = %L AND type IN ('commission_rejected', 'commission_approved')) OR (user_id = %L AND title LIKE '%%disputed')$q$, u_ref, u_owner), 'commission_approved,commission_approved,commission_claim,commission_rejected');
+  PERFORM pg_temp.sc_value('OK member lists own claims with the project title', ref,
+    $q$SELECT string_agg(project_title || ':' || status, ', ' ORDER BY project_title, status) FROM public.my_commission_claims() WHERE my_role = 'referrer'$q$, 'SC open project:approved, SC second project:approved, SC second project:rejected');
+  PERFORM pg_temp.sc_value('OK upline sees own share without the referred person''s name', own,
+    $q$SELECT count(*) || ' ' || coalesce(max(referred_name), 'no name') FROM public.my_commission_claims() WHERE my_role = 'upline'$q$, '2 no name');
+  PERFORM pg_temp.sc_value('Member cannot list anyone else''s claims', str,
+    $q$SELECT count(*)::text FROM public.my_commission_claims()$q$, '0');
+  PERFORM pg_temp.sc_as(NULL);
+  UPDATE public.commission_claims SET status = 'charging' WHERE id = v_claim;
+  UPDATE public.commission_claims SET status = 'paid' WHERE id = v_claim;
+  PERFORM pg_temp.sc_assert('OK paying the last allowed claim closes the commission',
+    format($q$SELECT NOT is_active FROM public.post_commissions WHERE project_id = %L$q$, P2));
+  EXCEPTION WHEN OTHERS THEN   -- before 08/13: no such status or functions
+    PERFORM pg_temp.sc_as(NULL);
+    PERFORM pg_temp.sc_record('Claim decisions are installed (13_commission_claims.sql)', false, 'ERROR: ' || SQLERRM);
+  END;
 
   -- F6 — projects, members, invites, bids
   PERFORM pg_temp.sc_blocked('F6 member joins another''s project directly', str,
