@@ -4,12 +4,15 @@ import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import type { Invite, Project } from '../types/database';
+import { ReceivedInvites } from '../components/invites/ReceivedInvites';
 import { SendInviteRow } from '../components/invites/SendInviteRow';
 import { InviteStatusBadge } from '../components/invites/InviteStatusBadge';
 import {
   formatInviteRecipient,
   isValidInviteContact,
+  loadReceivedInvites,
   sendProjectInvite,
+  type ReceivedInvite,
 } from '../lib/invites';
 import { Spinner } from '../components/ui/Spinner';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -26,16 +29,24 @@ export function InvitesPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [invites, setInvites] = useState<InviteRow[]>([]);
+  const [received, setReceived] = useState<ReceivedInvite[]>([]);
   const [projects, setProjects] = useState<Pick<Project, 'id' | 'title'>[]>([]);
   const [projectId, setProjectId] = useState('');
   const [contact, setContact] = useState('');
   const [role, setRole] = useState('');
 
+  const loadReceived = useCallback(async () => {
+    const result = await loadReceivedInvites();
+    if (result.error) toast.error(`Could not load the invites you received: ${result.error}`);
+    setReceived(result.invites);
+    return result.invites;
+  }, []);
+
   const loadInvites = useCallback(async () => {
     if (!user) return;
     setLoading(true);
 
-    const [invitesRes, projectsRes] = await Promise.all([
+    const [invitesRes, projectsRes, receivedRows] = await Promise.all([
       supabase
         .from('invites')
         .select('*, project:project_id(id, title), recipient:public_profiles!invites_recipient_id_fkey(full_name)')
@@ -46,6 +57,7 @@ export function InvitesPage() {
         .select('id, title')
         .eq('owner_id', user.id)
         .order('updated_at', { ascending: false }),
+      loadReceived(),
     ]);
 
     const rows = (invitesRes.data ?? []) as InviteRow[];
@@ -56,11 +68,12 @@ export function InvitesPage() {
       toast.error(`Could not load invites: ${invitesRes.error.message}`);
       setInvites([]);
     } else {
-      setInvites(rows.length > 0 ? rows : DEMO_INVITES);
+      // Samples only for someone with nothing real to look at.
+      setInvites(rows.length > 0 || receivedRows.length > 0 ? rows : DEMO_INVITES);
     }
     setProjects(projs);
     setLoading(false);
-  }, [user]);
+  }, [user, loadReceived]);
 
   useEffect(() => {
     loadInvites();
@@ -134,9 +147,11 @@ export function InvitesPage() {
       <div className="page-header mb-6">
         <h1 className="page-title">Invites</h1>
         <p className="page-subtitle">
-          Everyone you have invited to your project briefs — members and guests.
+          Invites you received, and everyone you have invited to your own briefs.
         </p>
       </div>
+
+      <ReceivedInvites invites={received} onChanged={async () => { await loadReceived(); }} />
 
       <div className="card card-body shadow-sm mb-6">
         <p className="text-sm font-semibold text-gray-900 mb-3">Send a new invite</p>
@@ -194,7 +209,7 @@ export function InvitesPage() {
         {displayRows.length === 0 ? (
           <EmptyState
             icon={<Mail size={22} />}
-            title="No invites yet"
+            title="You haven't sent any invites yet"
             description="Send your first invite from a project brief or using the form above."
             action={
               <Link to="/projects/new" className="btn-primary btn-sm">

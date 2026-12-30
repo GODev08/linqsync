@@ -4,6 +4,7 @@ import { LogOut, X } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useUnreadBriefNotificationCount } from '../../hooks/useBriefNotifications';
 import { useUnreadMessageCount } from '../../hooks/useConversations';
+import { useOpenInviteCount } from '../../hooks/useOpenInviteCount';
 import { getInitials, getRoleLabel } from '../../lib/utils';
 
 type NavItem = {
@@ -71,6 +72,7 @@ export function Sidebar({ mobileOpen = false, onClose }: Props) {
   const { user, signOut } = useAuthStore();
   const unreadMessages = useUnreadMessageCount(user?.id);
   const unreadBriefs = useUnreadBriefNotificationCount(user?.id);
+  const openInvites = useOpenInviteCount(user?.id);
 
   const networkItems = useMemo<NavItem[]>(
     () =>
@@ -95,9 +97,13 @@ export function Sidebar({ mobileOpen = false, onClose }: Props) {
           ? { badge: unreadBriefs > 9 ? '9+' : String(unreadBriefs) }
           : {}),
       },
-      ...WORKSPACE_STATIC,
+      ...WORKSPACE_STATIC.map((item) =>
+        item.to === '/invites' && openInvites > 0
+          ? { ...item, badge: openInvites > 9 ? '9+' : String(openInvites) }
+          : item,
+      ),
     ],
-    [unreadBriefs],
+    [unreadBriefs, openInvites],
   );
 
   const handleNavigate = () => onClose?.();

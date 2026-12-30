@@ -33,10 +33,10 @@ Stripe ── webhook ──▶ stripe-webhook
 | Cards, briefs, messaging (live), professional directory | Live |
 | Guest brief views and responses | Live (database-backed rate limits) |
 | Tier 2 checkout, card on file | Live (Stripe test mode) |
-| Invites | Sent and tracked; invitees reach the brief by its link. **No in-app "accept invite" screen yet** |
+| Invites | Live. Members accept or decline under **Invites**, and can then bid on that brief even if it is invite-only |
 | Bids and open commissions | Live. Briefs start invite-only; owners open them for bids in the collaboration room → **Settings** |
 | Commission sharing | Tier 2 members copy a tracked link; responses and bids that come through it name the sharer to the owner, and the sharer sees the counts under Earnings |
-| Commission claims | Members claim from Earnings; owners approve, reject and pay with their saved card in the project room; rejected claims can be disputed (Stripe test mode) |
+| Commission claims | Members claim from Earnings; owners approve, reject and pay with their saved card in the project room; rejected claims can be disputed. The owner isn't charged the recruiter's share when the sharer has no recruiter (Stripe test mode) |
 | Commission payouts | A paid commission waits until the member sets up payouts. **Needs Stripe Connect enabled** on the Stripe account; the transfer itself hasn't been tested yet |
 | Multi-level referral payouts | **Not active**; shown as "Coming soon" |
 | Invite and publish emails | Need Resend configured; skipped otherwise |
@@ -56,6 +56,8 @@ sql/10_realtime.sql             live messages and notifications
 sql/11_member_privacy.sql       members read only their own users row
 sql/12_share_link_credit.sql    who gets credit for a shared brief link
 sql/13_commission_claims.sql    claim, reject, dispute, approve
+sql/14_commission_without_recruiter.sql  no recruiter, no recruiter share
+sql/15_invite_inbox.sql         accept or decline invites; invited members can bid
 sql/tests/                      security checks + local Postgres test runner
 sql/dev/                        dev-only scripts; never run on production
 docs/SECURITY_AUDIT.md          security findings, fixes and tests
@@ -83,7 +85,7 @@ docs/SECURITY_AUDIT.md          security findings, fixes and tests
 | Lint and build | `cd linqsync-app && npm run lint && npm run build` |
 | Edge functions: type-check | `cd linqsync-app && npx tsc -p supabase/functions/tsconfig.json` |
 | Edge functions: unit tests | `cd linqsync-app && deno test --allow-env supabase/functions/tests/` |
-| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 116/116` |
+| Database security checks | `cd sql/tests/local && npm install && npm test`, which runs the full schema in an in-process Postgres 17 and prints `SECURITY CHECKS PASSED: 130/130` |
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of these on every push and pull request.
 

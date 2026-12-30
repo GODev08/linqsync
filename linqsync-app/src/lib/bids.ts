@@ -70,8 +70,11 @@ export async function withdrawBid(bidId: string): Promise<{ ok: true } | { ok: f
   return updateBidStatus(bidId, 'withdrawn');
 }
 
+/** `invited`: the member accepted an invite to this brief, so it need not be open. */
+export type BidOpportunity = Project & { my_bid_id?: string | null; invited: boolean };
+
 export function canSubmitOnProject(
-  project: Pick<Project, 'visibility' | 'status' | 'owner_id'>,
+  project: Pick<BidOpportunity, 'visibility' | 'status' | 'owner_id' | 'invited'>,
   userId: string | undefined,
   existingBid: boolean,
 ): { allowed: boolean; reason?: string } {
@@ -82,7 +85,7 @@ export function canSubmitOnProject(
   if (existingBid) {
     return { allowed: false, reason: 'You already submitted a bid on this project.' };
   }
-  if (project.visibility !== 'open_bids') {
+  if (project.visibility !== 'open_bids' && !project.invited) {
     return {
       allowed: false,
       reason: 'This brief is invite-only. Ask the owner for an invite or respond via their share link.',
@@ -128,11 +131,18 @@ export async function loadIncomingBids(ownerId: string): Promise<BidWithBidderPr
 
 export async function loadOpenBidProjects(
   userId: string,
-): Promise<(Project & { my_bid_id?: string | null })[]> {
+): Promise<BidOpportunity[]> {
+  const { data: memberships } = await supabase
+    .from('project_members')
+    .select('project_id')
+    .eq('user_id', userId)
+    .eq('status', 'accepted');
+  const invitedIds = new Set((memberships ?? []).map((m) => m.project_id as string));
+
   const { data: projects, error } = await supabase
     .from('projects')
     .select('*')
-    .eq('visibility', 'open_bids')
+    .or(['visibility.eq.open_bids', ...(invitedIds.size ? [`id.in.(${[...invitedIds].join(',')})`] : [])].join(','))
     .in('status', ['active', 'draft'])
     .neq('owner_id', userId)
     .order('created_at', { ascending: false })
@@ -154,5 +164,6 @@ export async function loadOpenBidProjects(
   return projects.map((p) => ({
     ...(p as Project),
     my_bid_id: bidByProject[p.id] ?? null,
+    invited: invitedIds.has(p.id),
   }));
 }

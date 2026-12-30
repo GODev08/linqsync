@@ -20,7 +20,7 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 
 **Result**
 - Eight primary findings (F1–F8, three critical) and 13 related weaknesses were fixed.
-- Coverage: **116 database checks** (`sql/tests/security_checks.sql`) and **17 edge-function unit tests**.
+- Coverage: **130 database checks** (`sql/tests/security_checks.sql`) and **17 edge-function unit tests**.
 - Run against the original schema (`npm test -- --baseline`), the checks fail as expected, showing each hole was real.
 - Fixes are deployed to production; all checks pass there (2026-12-14).
 - CI runs all of it on every push.
@@ -33,14 +33,16 @@ The tests simulate requests exactly as Supabase's API does: `SET ROLE anon` or `
 | `sql/11_member_privacy.sql` | Members read only their own `users` row |
 | `sql/12_share_link_credit.sql` | Referral credit set by the database; new bids always start as submitted |
 | `sql/13_commission_claims.sql` | Claim decisions go through functions that check limits and notify both sides |
+| `sql/14_commission_without_recruiter.sql` | The database drops the recruiter's share from a claim when there is no recruiter to pay |
+| `sql/15_invite_inbox.sql` | Invites change only through `accept_invite` / `decline_invite`; accepted members can bid on that brief |
 | `linqsync-app/supabase/functions/` | Edge-function fixes (`_shared/tier2Stripe.ts`, `tier2Activation.ts`, `appOrigin.ts`, `stripeCheckout.ts`) |
 | `linqsync-app/src/` | Public pages read a safe view; no fabricated data |
 
 ### Verify it yourself
 
 ```bash
-# Database: full schema + 08–13 in an in-process Postgres 17 (no Docker, no account)
-cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 116/116
+# Database: full schema + 08–15 in an in-process Postgres 17 (no Docker, no account)
+cd sql/tests/local && npm install && npm test             # → SECURITY CHECKS PASSED: 130/130
 npm test -- --baseline                                     # same checks on the original schema → they fail
 
 # Edge-function logic
@@ -147,7 +149,7 @@ On a real project, paste `sql/tests/security_checks.sql` into the SQL Editor. It
   - Owners could set `authority_post_verified` themselves (a fake "Authority verified" badge), change the LinqSync fee after publishing, or attach a commission to another member's project.
 - **Fix:**
   - **Members:** only the owner adds members. Invitees join through `accept_invite(token)`, which checks the invite was sent to their own sign-in email.
-  - **Invites:** creating one requires owning the project; project, email and sender are immutable; linking uses the caller's real email.
+  - **Invites:** creating one requires owning the project; project, email and sender are immutable; linking uses the caller's real email. Since migration 15 nobody can update an invite directly; before, the recipient could extend an expired one.
   - **Bids:** the bidder may only withdraw; only the owner accepts or rejects; amounts are fixed.
   - **Projects:** "authority verified" is server-only; the fee and fee agreement lock after publish; the fee must be 0–100%; the owner can't change.
   - **Commissions:** attaching one requires owning the project.

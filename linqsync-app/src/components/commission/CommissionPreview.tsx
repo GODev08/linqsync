@@ -61,7 +61,7 @@ export function CommissionPreview({
           onChange={(n) => setTotal(n)}
         />
         <CommissionRow label="Referrer gets" value={split.referrerPct} suffix="%" onChange={setReferrer} />
-        <CommissionRow label="Their upline gets" value={split.uplinePct} suffix="%" onChange={setUpline} />
+        <CommissionRow label="Their recruiter gets" value={split.uplinePct} suffix="%" onChange={setUpline} />
         <CommissionRow label="LinqSync platform fee" value={split.platformPct} suffix="%" disabled />
       </div>
 
@@ -71,12 +71,17 @@ export function CommissionPreview({
         </div>
         <div className="px-4 py-3 text-sm text-gray-600 space-y-1">
           <BreakdownRow label="Referrer receives" amount={formatUsdFromCents(c.referrer)} highlight />
-          <BreakdownRow label="Their upline receives" amount={formatUsdFromCents(c.upline)} highlight />
+          <BreakdownRow label="Their recruiter receives, if they have one" amount={formatUsdFromCents(c.upline)} highlight />
           <BreakdownRow label="LinqSync platform fee (min 5%)" amount={formatUsdFromCents(c.platform)} />
           <div className="pt-2 mt-2 border-t border-gray-200 flex items-center justify-between">
-            <span className="font-semibold text-gray-700">Total you commit</span>
+            <span className="font-semibold text-gray-700">The most you will pay</span>
             <span className="font-bold text-gray-900">{formatUsdFromCents(c.total)}</span>
           </div>
+          {c.upline > 0 && (
+            <p className="text-xs text-gray-500 pt-1">
+              If nobody recruited the referrer to LinqSync, you pay {formatUsdFromCents(c.total - c.upline)}.
+            </p>
+          )}
         </div>
       </div>
 

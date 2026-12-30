@@ -4,6 +4,45 @@ import { isValidEmail, isValidInviteContact } from './international';
 
 export { isValidInviteContact };
 
+/** Fired after the member answers an invite, so the sidebar badge updates. */
+export const INVITES_CHANGED_EVENT = 'linqsync:invites-changed';
+
+/** An invite sent to the signed-in member (my_invites in sql/15_invite_inbox.sql). */
+export type ReceivedInvite = {
+  token: string;
+  project_id: string;
+  project_title: string;
+  project_location: string | null;
+  share_token: string | null;
+  sender_name: string;
+  role: string;
+  message: string | null;
+  state: 'open' | 'joined' | 'declined' | 'expired';
+  can_bid: boolean;
+  has_bid: boolean;
+  expires_at: string;
+  created_at: string;
+};
+
+export async function loadReceivedInvites(): Promise<{ invites: ReceivedInvite[]; error: string | null }> {
+  const { data, error } = await supabase.rpc('my_invites');
+  if (error) return { invites: [], error: error.message };
+  const order = { open: 0, joined: 1, expired: 2, declined: 3 };
+  const invites = ((data ?? []) as ReceivedInvite[]).sort(
+    (a, b) => order[a.state] - order[b.state] || b.created_at.localeCompare(a.created_at),
+  );
+  return { invites, error: null };
+}
+
+async function answerInvite(rpc: 'accept_invite' | 'decline_invite', token: string) {
+  const { error } = await supabase.rpc(rpc, { p_token: token });
+  if (error) return { ok: false as const, error: error.message };
+  window.dispatchEvent(new Event(INVITES_CHANGED_EVENT));
+  return { ok: true as const };
+}
+export const acceptInvite = (token: string) => answerInvite('accept_invite', token);
+export const declineInvite = (token: string) => answerInvite('decline_invite', token);
+
 export function isInviteEmail(contact: string): boolean {
   return isValidEmail(contact);
 }

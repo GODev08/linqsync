@@ -35,8 +35,10 @@ Run the files below **in this order**, one file per query in the SQL Editor or w
 | 23 | `sql/11_member_privacy.sql` | Members read only their own `users` row. On a live project, deploy the matching frontend first |
 | 24 | `sql/12_share_link_credit.sql` | Credit for shared brief links. Run it before deploying the edge functions and frontend that use it |
 | 25 | `sql/13_commission_claims.sql` | Commission claims. Run it before deploying the two commission functions and the frontend |
+| 26 | `sql/14_commission_without_recruiter.sql` | Owners don't pay the recruiter's share when the sharer has no recruiter |
+| 27 | `sql/15_invite_inbox.sql` | Accept and decline invites. Run it before deploying the frontend |
 
-**Verify:** run `sql/tests/security_checks.sql` in the SQL Editor. It always rolls back and reports as an error: `SECURITY CHECKS PASSED: 116/116` means everything is in place.
+**Verify:** run `sql/tests/security_checks.sql` in the SQL Editor. It always rolls back and reports as an error: `SECURITY CHECKS PASSED: 130/130` means everything is in place.
 
 **Do not run on a real project:**
 - `00_reset_before_schema.sql` drops the whole schema.
@@ -146,4 +148,4 @@ npx supabase functions deploy \
 | Function returns `401 UNAUTHORIZED_NO_AUTH_HEADER` | Not signed in; the function requires a user JWT |
 | Tier 2 checkout: *product tax code is missing* or *Managed Payments* | Deploy the current `activate-tier-2` / `create-setup-session` ([STRIPE_SETUP.md](STRIPE_SETUP.md)) |
 | Messages or notifications only update on reload | Run `sql/10_realtime.sql` |
-| `SECURITY CHECKS FAILED: n of 116` | The report lists each failing check; re-run the missing migration |
+| `SECURITY CHECKS FAILED: n of 130` | The report lists each failing check; re-run the missing migration |

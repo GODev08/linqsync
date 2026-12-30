@@ -250,7 +250,7 @@ export function ProjectCollaborationRoomPage() {
   if (!isOwner) {
     return (
       <div className="text-center py-20 max-w-md mx-auto">
-        <p className="text-gray-600 mb-4">This collaboration room is for the project owner.</p>
+        <p className="text-gray-600 mb-4">This collaboration room is for the project owner. Your bids and invites are under Bids and Invites.</p>
         {project.share_token && (
           <Link to={`/brief/${project.share_token}`} className="btn-primary inline-flex">
             View public brief

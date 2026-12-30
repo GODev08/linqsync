@@ -1,7 +1,7 @@
 -- =============================================================================
 --  LinqSync — security regression checks for 08_security_hardening.sql
 --  09_account_deletion.sql, 10_realtime.sql, 11_member_privacy.sql, 12_share_link_credit.sql
---  and 13_commission_claims.sql
+--  13_commission_claims.sql, 14_commission_without_recruiter.sql and 15_invite_inbox.sql
 -- =============================================================================
 --  Proves that each exploit from docs/SECURITY_AUDIT.md now fails, and that the
 --  normal app flows still work. Requests are simulated exactly like PostgREST
@@ -11,8 +11,8 @@
 --  rolled back. The last statement deliberately raises an error to force that
 --  rollback, so the result is reported as an error message:
 --
---     SECURITY CHECKS PASSED: 116/116 ...      ← success (rolled back)
---     SECURITY CHECKS FAILED: 2 of 116 ...    ← something is wrong
+--     SECURITY CHECKS PASSED: 130/130 ...      ← success (rolled back)
+--     SECURITY CHECKS FAILED: 2 of 130 ...    ← something is wrong
 --
 --  Run it on a local/staging database (sql/tests/local/run.mjs does this
 --  automatically) or in the Supabase SQL Editor after applying the migration.
@@ -322,7 +322,7 @@ BEGIN
     format($q$SELECT 'done' FROM (SELECT public.approve_commission_claim(%L, %L)) s$q$, C, u_owner), 'done');
   PERFORM pg_temp.sc_assert('OK approval created payout rows',
     format($q$SELECT (SELECT status::text FROM public.commission_claims WHERE id = %L) = 'approved'
-              AND (SELECT count(*) FROM public.commission_payouts WHERE claim_id = %L) = 3$q$, C, C));
+              AND (SELECT string_agg(leg::text, ',' ORDER BY leg) FROM public.commission_payouts WHERE claim_id = %L) = 'referrer,platform'$q$, C, C));
   PERFORM pg_temp.sc_blocked('F4 owner marks claim paid without charging', own,
     format($q$UPDATE public.commission_claims SET status = 'paid' WHERE id = %L$q$, C));
   PERFORM pg_temp.sc_value('OK Tier 2 member submits a claim', ref,
@@ -336,7 +336,7 @@ BEGIN
   -- pending; sc-invitee files a competing one.
   BEGIN
   PERFORM pg_temp.sc_as(NULL);
-  UPDATE public.users SET membership_tier = 'tier_2', tier_2_expires_at = now() + interval '1 year' WHERE id = u_inv;
+  UPDATE public.users SET membership_tier = 'tier_2', tier_2_expires_at = now() + interval '1 year', referred_by = u_str WHERE id = u_inv;
   v_claim := (SELECT id FROM public.commission_claims WHERE project_id = P2 AND status = 'pending');
   PERFORM pg_temp.sc_blocked('Member claims a commission for referring themselves', inv,
     format($q$SELECT public.submit_commission_claim(%L, NULL, 'Me', %L, 'architect')$q$, P2, upper(inv)));
@@ -358,11 +358,22 @@ BEGIN
     format($q$SELECT string_agg(type, ',' ORDER BY type) FROM public.notifications WHERE (user_id = %L AND type IN ('commission_rejected', 'commission_approved')) OR (user_id = %L AND title LIKE '%%disputed')$q$, u_ref, u_owner), 'commission_approved,commission_approved,commission_claim,commission_rejected');
   PERFORM pg_temp.sc_value('OK member lists own claims with the project title', ref,
     $q$SELECT string_agg(project_title || ':' || status, ', ' ORDER BY project_title, status) FROM public.my_commission_claims() WHERE my_role = 'referrer'$q$, 'SC open project:approved, SC second project:approved, SC second project:rejected');
-  PERFORM pg_temp.sc_value('OK upline sees own share without the referred person''s name', own,
-    $q$SELECT count(*) || ' ' || coalesce(max(referred_name), 'no name') FROM public.my_commission_claims() WHERE my_role = 'upline'$q$, '2 no name');
   PERFORM pg_temp.sc_value('Member cannot list anyone else''s claims', str,
     $q$SELECT count(*)::text FROM public.my_commission_claims()$q$, '0');
+  -- 14: sc-owner recruited sc-referrer, so nobody is owed the recruiter's share;
+  -- sc-stranger recruited sc-invitee and is.
+  PERFORM pg_temp.sc_assert('OK owner is not charged a recruiter''s share when there is no recruiter to pay',
+    format($q$SELECT total_cents = referrer_cents + platform_cents AND total_cents = 42500 AND upline_id IS NULL AND upline_cents_actual = 0 FROM public.commission_claims WHERE id = %L$q$, v_claim));
+  PERFORM pg_temp.sc_assert('OK the recruiter''s share is still charged when there is one',
+    format($q$SELECT total_cents = 50000 AND upline_cents_actual = 7500 AND upline_id = %L FROM public.commission_claims WHERE project_id = %L AND referrer_id = %L$q$, u_str, P2, u_inv));
   PERFORM pg_temp.sc_as(NULL);
+  UPDATE public.post_commissions SET max_claims = 2 WHERE project_id = P2;
+  PERFORM pg_temp.sc_value('OK owner approves a second claim when the commission allows two', own,
+    format($q$SELECT 'done' FROM (SELECT public.approve_commission_claim(%L, NULL)) s$q$, (SELECT id FROM public.commission_claims WHERE project_id = P2 AND referrer_id = u_inv)), 'done');
+  PERFORM pg_temp.sc_value('OK recruiter sees own share without the referred person''s name', str,
+    $q$SELECT string_agg(amount_cents || ' ' || coalesce(referred_name, 'no name'), ',') FROM public.my_commission_claims() WHERE my_role = 'upline'$q$, '7500 no name');
+  PERFORM pg_temp.sc_as(NULL);
+  UPDATE public.post_commissions SET max_claims = 1 WHERE project_id = P2;
   UPDATE public.commission_claims SET status = 'charging' WHERE id = v_claim;
   UPDATE public.commission_claims SET status = 'paid' WHERE id = v_claim;
   PERFORM pg_temp.sc_assert('OK paying the last allowed claim closes the commission',
@@ -394,6 +405,30 @@ BEGIN
     format($q$SELECT public.link_pending_invites_for_email(%L, 'ignored@example.com')::text$q$, u_str), '1');
   PERFORM pg_temp.sc_blocked('F6 member links another member''s invites', str,
     format($q$SELECT public.link_pending_invites_for_email(%L, %L)$q$, u_inv, inv));
+
+  -- Invite inbox (15_invite_inbox.sql): sc-stranger and sc-newbie are invited to P2 (invite-only)
+  PERFORM pg_temp.sc_assert('OK signing up links the invite but leaves the decision to the member',
+    format($q$SELECT status::text = 'pending' AND recipient_id = %L FROM public.invites WHERE token = 'sc-invite-token-0003'$q$, u_str));
+  PERFORM pg_temp.sc_value('OK invited member sees the invite with the brief and sender', str,
+    $q$SELECT string_agg(project_title || ' / ' || sender_name || ' / ' || state || ' / ' || can_bid, ',') FROM public.my_invites()$q$, 'SC second project / SC owner / open / false');
+  PERFORM pg_temp.sc_blocked('Invited member bids before accepting', str,
+    format($q$INSERT INTO public.bids (project_id, bidder_id, proposal) VALUES (%L, %L, 'early')$q$, P2, u_str));
+  PERFORM pg_temp.sc_blocked('Invited member extends the invite''s expiry directly', str,
+    $q$UPDATE public.invites SET expires_at = now() + interval '1 year' WHERE token = 'sc-invite-token-0003'$q$);
+  PERFORM pg_temp.sc_blocked('Member declines an invite sent to someone else', str,
+    $q$SELECT public.decline_invite('sc-invite-token-0002')$q$);
+  PERFORM pg_temp.sc_value('OK invited member accepts', str,
+    $q$SELECT (public.accept_invite('sc-invite-token-0003') IS NOT NULL)::text$q$, 'true');
+  PERFORM pg_temp.sc_value('OK accepted member bids on an invite-only brief', str,
+    format($q$WITH x AS (INSERT INTO public.bids (project_id, bidder_id, proposal) VALUES (%L, %L, 'invited') RETURNING status) SELECT status::text FROM x$q$, P2, u_str), 'submitted');
+  PERFORM pg_temp.sc_value('OK invited member declines', newb,
+    $q$SELECT 'done' FROM (SELECT public.decline_invite('sc-invite-token-0002')) s$q$, 'done');
+  PERFORM pg_temp.sc_blocked('Declined invite is accepted later', newb,
+    $q$SELECT public.accept_invite('sc-invite-token-0002')$q$);
+  PERFORM pg_temp.sc_blocked('Uninvited member bids on an invite-only brief', inv,
+    format($q$INSERT INTO public.bids (project_id, bidder_id, proposal) VALUES (%L, %L, 'uninvited')$q$, P2, u_inv));
+  PERFORM pg_temp.sc_value('OK owner is told who accepted and declined', NULL,
+    format($q$SELECT string_agg(type, ',' ORDER BY type) FROM public.notifications WHERE user_id = %L AND type LIKE 'invite_%%' AND body LIKE '%%SC second project%%'$q$, u_owner), 'invite_accepted,invite_declined');
 
   PERFORM pg_temp.sc_blocked('F6 bidder accepts own bid', str,
     format($q$UPDATE public.bids SET status = 'accepted' WHERE id = %L$q$, B));
@@ -482,7 +517,7 @@ BEGIN
   INSERT INTO public.project_members (project_id, user_id, role, status) VALUES (P2, u_ref, 'architect', 'accepted') ON CONFLICT DO NOTHING;
   PERFORM pg_temp.sc_value('OK accepted project member can open the owner''s attachment', ref,
     format($q$SELECT public.can_read_project_attachment(p.attachments[1])::text FROM public.projects p WHERE p.id = %L$q$, P2), 'true');
-  PERFORM pg_temp.sc_value('F8 non-member cannot open the owner''s attachment', str,
+  PERFORM pg_temp.sc_value('F8 non-member cannot open the owner''s attachment', newb,
     format($q$SELECT public.can_read_project_attachment(%L)::text$q$, (SELECT attachments[1] FROM public.projects WHERE id = P2)), 'false');
 
   -- Tracked share links (12_share_link_credit.sql): sc-referrer shares project P

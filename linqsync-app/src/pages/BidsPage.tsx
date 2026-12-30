@@ -10,6 +10,7 @@ import {
   loadIncomingBids,
   loadMyBids,
   loadOpenBidProjects,
+  type BidOpportunity,
   type BidWithBidderProfile,
   type BidWithProject,
 } from '../lib/bids';
@@ -28,7 +29,7 @@ export function BidsPage() {
   const [loading, setLoading] = useState(true);
   const [myBids, setMyBids] = useState<BidWithProject[]>([]);
   const [incoming, setIncoming] = useState<BidWithBidderProfile[]>([]);
-  const [openProjects, setOpenProjects] = useState<(Project & { my_bid_id?: string | null })[]>([]);
+  const [openProjects, setOpenProjects] = useState<BidOpportunity[]>([]);
   const [statusFilter, setStatusFilter] = useState<BidStatus | 'all'>('all');
   const [submitTarget, setSubmitTarget] = useState<Project | null>(null);
   const [projectTitles, setProjectTitles] = useState<Record<string, string>>({});
@@ -217,8 +218,7 @@ export function BidsPage() {
           {tab === 'opportunities' && (
             <>
               <p className="text-sm text-gray-600 mb-4">
-                Only <strong>open bids</strong> projects accept member bids here. Invite-only briefs require
-                an invite from the owner.
+                Briefs open for bids, and invite-only briefs you accepted an invite to.
               </p>
               {openProjects.length === 0 ? (
                 <EmptyState
@@ -244,6 +244,7 @@ export function BidsPage() {
                           >
                             {project.title}
                           </Link>
+                          {project.invited && <span className="badge-success ml-2">You&apos;re invited</span>}
                           <p className="text-sm text-gray-500 mt-0.5">
                             {project.location ?? '—'}
                             {project.bid_deadline && (

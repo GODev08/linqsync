@@ -65,5 +65,5 @@ jobs:
           cache: npm
           cache-dependency-path: sql/tests/local/package-lock.json
       - run: npm ci
-      # Full schema + 08–13 (each applied twice), then sql/tests/security_checks.sql.
+      # Full schema + 08–15 (each applied twice), then sql/tests/security_checks.sql.
       - run: npm test
